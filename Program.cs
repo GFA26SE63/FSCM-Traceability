@@ -63,7 +63,16 @@ public sealed class Program
             catch (HttpRequestException) { context.Response.StatusCode = 503; await context.Response.WriteAsJsonAsync(new { message = "Không kết nối được FSCM. Thử lại sau." }); }
             catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested) { context.Response.StatusCode = 503; await context.Response.WriteAsJsonAsync(new { message = "Dịch vụ FSCM phản hồi quá thời gian chờ." }); }
         });
-        app.UseDefaultFiles(); app.UseStaticFiles(); app.UseRateLimiter(); app.UseAuthentication(); app.UseAuthorization();
+        app.UseDefaultFiles();
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            OnPrepareResponse = file =>
+            {
+                if (file.File.Name is "app.js" or "reports.js" or "index.html")
+                    file.Context.Response.Headers.CacheControl = "no-cache";
+            }
+        });
+        app.UseRateLimiter(); app.UseAuthentication(); app.UseAuthorization();
         app.MapGet("/health", () => Results.Ok(new { service = "FSCM.Traceability", status = "running" }));
         app.MapGet("/health/ready", async (FactoryDbContext db, CancellationToken ct) =>
             await db.Database.CanConnectAsync(ct) ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503));
@@ -129,11 +138,16 @@ public sealed class Program
         integration.MapGet("/trace", (string code, ProductionService service, CancellationToken ct) => service.TraceAsync(code, ct));
         integration.MapPost("/receipts", async (ReceiptAcknowledgement receipt, ProductionService service, CancellationToken ct) =>
             new { id = await service.AcknowledgeReceiptAsync(receipt, ct), receipt.ReceiptInspectionJson });
-        app.MapGet("/production", () => Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html"));
-        app.MapGet("/issuance", () => Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html"));
-        app.MapGet("/traceability", () => Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html"));
-        app.MapGet("/master-data", () => Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html"));
-        app.MapGet("/reports", () => Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html"));
+        IResult AppShell(HttpContext context)
+        {
+            context.Response.Headers.CacheControl = "no-cache";
+            return Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html");
+        }
+        app.MapGet("/production", AppShell);
+        app.MapGet("/issuance", AppShell);
+        app.MapGet("/traceability", AppShell);
+        app.MapGet("/master-data", AppShell);
+        app.MapGet("/reports", AppShell);
         await app.RunAsync();
     }
 
