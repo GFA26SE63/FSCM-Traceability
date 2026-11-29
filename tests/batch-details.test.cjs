@@ -308,23 +308,33 @@ test('dispatch-note page also requires vehicle and driver before the confirm pop
   assert.match(html, /id="ready-driver-name"[^>]*required/);
 });
 
-test('line-SKU filtering and packaging spec auto-fill work on production form', async () => {
+test('production requires a published SKU with a packaging spec and permission on the selected line', async () => {
   const app = await setup('', '/production');
   app.run(`
     catalogProducts = [
       { id: 'sku-1', sku: 'SKU001', name: 'Nước suối 500ml', status: 'Published' },
-      { id: 'sku-2', sku: 'SKU002', name: 'Trà xanh 330ml', status: 'Published' }
+      { id: 'sku-2', sku: 'SKU002', name: 'Trà xanh 330ml', status: 'Published' },
+      { id: 'sku-3', sku: 'SKU003', name: 'Nước cam', status: 'Published' },
+      { id: 'sku-4', sku: 'SKU004', name: 'Sữa', status: 'Draft' }
     ];
     standards = {
-      packagingSpecs: [{ productId: 'sku-1', sku: 'SKU001', productName: 'Nước suối 500ml', cartonsPerPallet: 40, unitsPerCarton: 24 }],
-      lineRules: [{ productionLine: 'A', productId: 'sku-1', sku: 'SKU001', productName: 'Nước suối 500ml' }]
+      packagingSpecs: [
+        { productId: 'sku-1', sku: 'SKU001', productName: 'Nước suối 500ml', cartonsPerPallet: 40, unitsPerCarton: 24 },
+        { productId: 'sku-3', sku: 'SKU003', productName: 'Nước cam', cartonsPerPallet: 10, unitsPerCarton: 12 },
+        { productId: 'sku-4', sku: 'SKU004', productName: 'Sữa', cartonsPerPallet: 10, unitsPerCarton: 12 }
+      ],
+      lineRules: [
+        { productionLine: 'A', productId: 'sku-1', sku: 'SKU001' },
+        { productionLine: 'A', productId: 'sku-2', sku: 'SKU002' },
+        { productionLine: 'C', productId: 'sku-2', sku: 'SKU002' }
+      ]
     };
   `);
   app.nodes['production-line'].value = 'A';
   app.run(`openSkuPicker('production');`);
   assert.equal(app.nodes['sku-picker-dialog'].open, true);
   assert.match(app.nodes['sku-picker-table'].textContent, /SKU001/);
-  assert.doesNotMatch(app.nodes['sku-picker-table'].textContent, /SKU002/);
+  assert.doesNotMatch(app.nodes['sku-picker-table'].textContent, /SKU00[234]/);
 
   const pickBtn = find(app.nodes['sku-picker-table'], 'Chọn');
   assert.ok(pickBtn);
@@ -333,17 +343,37 @@ test('line-SKU filtering and packaging spec auto-fill work on production form', 
   assert.equal(app.nodes.products.value, 'sku-1');
   assert.equal(app.nodes['cartons-per-pallet'].value, 40);
   assert.equal(app.nodes['units-per-carton'].value, 24);
-  assert.equal(app.nodes['cartons-per-pallet'].readOnly, true);
-  assert.equal(app.nodes['units-per-carton'].readOnly, true);
+  assert.equal(app.nodes['btn-simulate-production'].disabled, false);
+  const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
+  assert.match(html, /id="cartons-per-pallet"[^>]*readonly/);
+  assert.match(html, /id="units-per-carton"[^>]*readonly/);
   assert.match(app.nodes['packaging-spec-hint'].textContent, /40 carton\/pallet/);
 
   app.nodes['production-line'].value = 'B';
   app.run(`openSkuPicker('production');`);
   assert.match(app.nodes['sku-picker-table'].textContent, /SKU001/);
-  assert.match(app.nodes['sku-picker-table'].textContent, /SKU002/);
+  assert.match(app.nodes['sku-picker-table'].textContent, /SKU003/);
+  assert.doesNotMatch(app.nodes['sku-picker-table'].textContent, /SKU00[24]/);
   app.run(`setProductionSku('sku-2');`);
-  assert.equal(app.nodes['cartons-per-pallet'].readOnly, false);
-  assert.equal(app.nodes['units-per-carton'].readOnly, false);
+  assert.equal(app.nodes.products.value, '');
+  assert.equal(app.nodes['cartons-per-pallet'].value, '');
+  assert.equal(app.nodes['units-per-carton'].value, '');
+  assert.equal(app.nodes['btn-simulate-production'].disabled, true);
+  app.nodes.products.value = 'sku-2';
+  app.nodes['production-form'].onsubmit({ preventDefault() {} });
+  assert.match(app.nodes.notice.textContent, /đã có quy chuẩn đóng gói/);
+  assert.ok(!app.requests.includes('/api/batches/simulate'));
+
+  app.nodes['production-line'].value = 'C';
+  app.nodes['production-line'].onchange();
+  app.run("openSkuPicker('production')");
+  assert.match(app.nodes['sku-picker-scope'].textContent, /Line C chưa có SKU phù hợp/);
+  assert.equal(find(app.nodes['sku-picker-table'], 'Chọn'), undefined);
+  app.nodes['sku-picker-dialog'].close();
+
+  app.run("openSkuPicker('spec')");
+  assert.match(app.nodes['sku-picker-table'].textContent, /SKU002.*Chưa cấu hình/);
+  app.nodes['sku-picker-dialog'].close();
 
   app.run(`openLineSkuDialog('A');`);
   assert.equal(app.nodes['line-sku-dialog'].open, true);

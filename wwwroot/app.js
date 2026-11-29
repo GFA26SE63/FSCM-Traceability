@@ -485,20 +485,20 @@ if ($('btn-create-dispatch')) $('btn-create-dispatch').onclick = async () => {
 
 function getAllowedSkusForLine(line) {
   const lineProductIds = new Set(standards.lineRules.filter(r => r.productionLine === line).map(r => r.productId));
-  const published = catalogProducts.filter(p => p.status === 'Published');
-  return { lineProductIds, items: lineProductIds.size > 0 ? published.filter(p => lineProductIds.has(p.id)) : published };
+  const packagedProductIds = new Set(standards.packagingSpecs.map(spec => spec.productId));
+  return catalogProducts.filter(p => p.status === 'Published' && packagedProductIds.has(p.id) &&
+    (lineProductIds.size === 0 || lineProductIds.has(p.id)));
 }
 
 function setProductionSku(productId) {
   if (!$('products')) return;
   const line = $('production-line')?.value || 'A';
-  const { lineProductIds, items } = getAllowedSkusForLine(line);
-  const found = items.find(p => p.id === productId);
+  const found = getAllowedSkusForLine(line).find(p => p.id === productId);
   $('products').value = found ? found.id : '';
   if ($('production-sku-display')) {
     $('production-sku-display').textContent = found
       ? `${found.sku} · ${found.name}`
-      : (lineProductIds.size > 0 ? `Chọn SKU (Line ${line} · ${items.length} SKU)...` : 'Chọn SKU đang phát hành...');
+      : 'Chọn SKU có quy chuẩn đóng gói...';
   }
   applyPackagingSpecForSelectedSku();
 }
@@ -533,11 +533,11 @@ function renderSkuPickerTable() {
   const line = $('production-line')?.value || 'A';
   const source = skuPickerTarget === 'production'
     ? getAllowedSkusForLine(line)
-    : { lineProductIds: new Set(), items: catalogProducts.filter(p => p.status === 'Published') };
-  const filtered = source.items.filter(p => !term || p.sku.toLowerCase().includes(term) || p.name.toLowerCase().includes(term));
+    : catalogProducts.filter(p => p.status === 'Published');
+  const filtered = source.filter(p => !term || p.sku.toLowerCase().includes(term) || p.name.toLowerCase().includes(term));
   if ($('sku-picker-scope')) {
     $('sku-picker-scope').textContent = skuPickerTarget === 'production'
-      ? (source.lineProductIds.size > 0 ? `Line ${line} đang giới hạn ${source.items.length} SKU · Hiển thị ${filtered.length} kết quả` : `Hiển thị ${filtered.length} SKU đang phát hành`)
+      ? (source.length ? `Line ${line} · ${filtered.length} SKU có quy chuẩn đóng gói` : `Line ${line} chưa có SKU phù hợp. Kiểm tra quy chuẩn đóng gói và cấu hình SKU theo Line trong Master Data.`)
       : `Hiển thị ${filtered.length} SKU đang phát hành`;
   }
   const currentId = skuPickerTarget === 'production' ? $('products')?.value : $('spec-product')?.value;
@@ -560,15 +560,12 @@ function applyPackagingSpecForSelectedSku() {
   const spec = standards.packagingSpecs.find(s => s.productId === productId);
   const cartonsInput = $('cartons-per-pallet');
   const unitsInput = $('units-per-carton');
-  if (spec) {
-    if (cartonsInput) { cartonsInput.value = spec.cartonsPerPallet; cartonsInput.readOnly = true; }
-    if (unitsInput) { unitsInput.value = spec.unitsPerCarton; unitsInput.readOnly = true; }
-    if ($('packaging-spec-hint')) $('packaging-spec-hint').textContent = `Theo quy chuẩn SKU: ${spec.cartonsPerPallet} carton/pallet · ${spec.unitsPerCarton} sản phẩm/carton`;
-  } else {
-    if (cartonsInput) cartonsInput.readOnly = false;
-    if (unitsInput) unitsInput.readOnly = false;
-    if ($('packaging-spec-hint')) $('packaging-spec-hint').textContent = productId ? 'SKU chưa có quy chuẩn đóng gói — đang nhập tay.' : '';
-  }
+  if (cartonsInput) cartonsInput.value = spec?.cartonsPerPallet ?? '';
+  if (unitsInput) unitsInput.value = spec?.unitsPerCarton ?? '';
+  if ($('btn-simulate-production')) $('btn-simulate-production').disabled = !spec;
+  if ($('packaging-spec-hint')) $('packaging-spec-hint').textContent = spec
+    ? `Theo quy chuẩn SKU: ${spec.cartonsPerPallet} carton/pallet · ${spec.unitsPerCarton} sản phẩm/carton`
+    : 'Chọn SKU đã có quy chuẩn đóng gói trong Master Data.';
   total();
 }
 
@@ -637,7 +634,6 @@ function renderStandardsDialog() {
 async function reloadStandards() {
   standards = await api('/api/standards');
   renderSkuOptionsForLine();
-  applyPackagingSpecForSelectedSku();
   renderStandardsDialog();
 }
 
@@ -651,7 +647,6 @@ async function loadCatalog() {
   warehouses = whs;
   standards = std || { packagingSpecs: [], lineRules: [] };
   renderSkuOptionsForLine();
-  applyPackagingSpecForSelectedSku();
   renderStandardsDialog();
   if ($('ready-destination-warehouse')) {
     const cur = $('ready-destination-warehouse').value;
@@ -663,12 +658,16 @@ async function loadCatalog() {
 
 function total() {
   if (!$('production-form') || !$('production-total')) return;
+  if (!$('products')?.value) {
+    $('production-total').textContent = '';
+    return;
+  }
   const data = new FormData($('production-form'));
   const cartons = Number(data.get('palletCount')) * Number(data.get('cartonsPerPallet'));
   $('production-total').textContent = `${cartons} carton · ${cartons * Number(data.get('unitsPerCarton'))} sản phẩm (tối đa 50.000/lô)`;
 }
 if ($('production-date')) $('production-date').value = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
-if ($('production-form')) { $('production-form').oninput = total; total(); }
+if ($('production-form')) { $('production-form').oninput = total; renderSkuOptionsForLine(); }
 if ($('production-line')) $('production-line').onchange = () => { renderSkuOptionsForLine(); };
 if ($('btn-pick-production-sku')) $('btn-pick-production-sku').onclick = () => openSkuPicker('production');
 if ($('btn-pick-spec-sku')) $('btn-pick-spec-sku').onclick = () => openSkuPicker('spec');
@@ -713,11 +712,26 @@ if ($('packaging-spec-form')) $('packaging-spec-form').onsubmit = e => {
   });
 };
 if ($('login-form')) $('login-form').onsubmit = e => { e.preventDefault(); run(async () => { const data = Object.fromEntries(new FormData(e.target)); const user = await api('/api/session/login', 'POST', data); e.target.reset(); signedIn(user); await loadCatalog(); await refresh(); await restoreBatchView(); notice(''); }); };
-if ($('production-form')) $('production-form').onsubmit = e => { e.preventDefault(); if (!$('products')?.value) { notice('Vui lòng chọn SKU trước khi sản xuất.', true); return; } run(async () => {
-  const data = Object.fromEntries(new FormData(e.target)); ['palletCount', 'cartonsPerPallet', 'unitsPerCarton'].forEach(k => data[k] = Number(data[k]));
-  const fingerprint = JSON.stringify(data); if (operation?.fingerprint !== fingerprint) operation = { fingerprint, key: crypto.randomUUID() };
-  const result = await api('/api/batches/simulate', 'POST', data, operation.key); operation = null; await refresh(); await openBatch(result.id); notice('Đã cấp batch, serial, carton và pallet tại nhà máy. Bấm "In QR lô" để in nhãn QR. Hàng chưa được nhập tồn FSCM.');
-}); };
+if ($('production-form')) $('production-form').onsubmit = e => {
+  e.preventDefault();
+  const productId = $('products')?.value;
+  const line = $('production-line')?.value || 'A';
+  if (!getAllowedSkusForLine(line).some(p => p.id === productId)) {
+    notice('Vui lòng chọn SKU được phép trên Line và đã có quy chuẩn đóng gói.', true);
+    return;
+  }
+  run(async () => {
+    const data = Object.fromEntries(new FormData(e.target));
+    ['palletCount', 'cartonsPerPallet', 'unitsPerCarton'].forEach(k => data[k] = Number(data[k]));
+    const fingerprint = JSON.stringify(data);
+    if (operation?.fingerprint !== fingerprint) operation = { fingerprint, key: crypto.randomUUID() };
+    const result = await api('/api/batches/simulate', 'POST', data, operation.key);
+    operation = null;
+    await refresh();
+    await openBatch(result.id);
+    notice('Đã cấp batch, serial, carton và pallet tại nhà máy. Bấm "In QR lô" để in nhãn QR. Hàng chưa được nhập tồn FSCM.');
+  });
+};
 if ($('refresh')) $('refresh').onclick = () => run(async () => { await loadCatalog(); await refresh(); notice('Đã làm mới dữ liệu.'); });
 if ($('trace-form')) $('trace-form').onsubmit = e => { e.preventDefault(); run(async () => {
   const value = new FormData(e.target).get('code').trim(), t = await api('/api/trace?code=' + encodeURIComponent(value)), section = $('trace-result');
