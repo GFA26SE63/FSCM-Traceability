@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 class Element {
-  constructor(tag) { this.tagName = tag; this.children = []; this.value = ''; this.hidden = false; this.open = false; this.attributes = {}; this.events = {}; this._text = ''; this.classList = { add() {}, remove() {} }; }
+  constructor(tag) { this.tagName = tag; this.children = []; this.value = ''; this.hidden = false; this.open = false; this.attributes = {}; this.events = {}; this.style = {}; this._text = ''; this.classList = { add() {}, remove() {} }; }
   set textContent(value) { this._text = String(value); this.children = []; }
   get textContent() { return this._text + this.children.map(c => c.textContent || '').join(''); }
   append(...children) { this.children.push(...children); }
@@ -31,7 +31,7 @@ const batch = { id: batchId, code: 'BID-F01-20261113-A-0001', factoryCode: 'F01'
 const pallet = { id: 'pallet', code: 'PID-F01-20261113-A-0001-0001', status: 'Dispatched', destinationWarehouseId: 'warehouse' };
 const carton = 'CID-F01-20261113-A-0001-0001';
 
-test('application shell uses the FSCM logo and exposes three sidebar navigation items', () => {
+test('application shell uses the FSCM logo and exposes workflow navigation items', () => {
   const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
   assert.match(html, /<a class="brand" href="\/"[^>]*>/);
   assert.match(html, /<img class="brand-logo" src="\/fscm-logo\.png" alt="FSCM"/);
@@ -46,9 +46,10 @@ test('application shell uses the FSCM logo and exposes three sidebar navigation 
   assert.match(html, /id="session-loading" class="panel login session-loading"/);
   for (const id of ['production', 'issuance', 'traceability', 'master-data']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /href="\/master-data"><span class="nav-index">04<\/span><span>Cấu hình Master Data<\/span>/);
+  assert.match(html, /href="\/reports"><span class="nav-index">05<\/span><span>Báo cáo nhà máy<\/span>/);
   assert.ok(fs.existsSync(path.join(__dirname, '../wwwroot/fscm-logo.png')));
   const program = fs.readFileSync(path.join(__dirname, '../Program.cs'), 'utf8');
-  for (const route of ['/production', '/issuance', '/traceability', '/master-data']) assert.ok(program.includes(`app.MapGet("${route}"`));
+  for (const route of ['/production', '/issuance', '/traceability', '/master-data', '/reports']) assert.ok(program.includes(`app.MapGet("${route}"`));
 });
 async function setup(hash = '', pathname = '/') {
   const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
@@ -66,7 +67,15 @@ async function setup(hash = '', pathname = '/') {
       const url = new URL(request, 'http://factory.test/');
       let data;
       if (url.pathname === '/api/session') return { status: 401, ok: false, json: async () => ({}) };
-      if (url.pathname === '/api/batches') data = [{ batch, sku: 'SKU001', productName: 'Product', pallets: [pallet], cartonCount: 20, unitCount: 240 }];
+      if (url.pathname === '/api/reports/dispatches') data = {
+        warehouses: [{ id: 'warehouse', name: 'Kho Bình Tân' }],
+        rows: [{ dispatchDate: '2026-11-14', warehouseId: 'warehouse', palletCount: 2, cartonCount: 20, unitCount: 240 }],
+      };
+      else if (url.pathname === '/api/reports/production') data = [
+        { productionDate: '2026-11-13', productionLine: 'A', sku: 'SKU001', productName: 'Bánh tươi', batchCount: 1, palletCount: 2, cartonCount: 20, unitCount: 240 },
+      ];
+      else if (url.pathname === '/api/catalog/warehouses' && pathname === '/reports') data = [{ id: 'empty-warehouse', name: 'Kho chưa xuất' }];
+      else if (url.pathname === '/api/batches') data = [{ batch, sku: 'SKU001', productName: 'Product', pallets: [pallet], cartonCount: 20, unitCount: 240 }];
       else if (url.pathname === '/api/batches/' + batchId) data = { batch, sku: 'SKU001', productName: 'Product', pallets: [{ pallet, cartonCount: 20, unitCount: 240 }], cartonCount: 20, unitCount: 240 };
       else if (url.pathname.endsWith('/mapping')) data = { page: Number(url.searchParams.get('page')), pageSize: 50, totalCount: 120,
         items: [{ batchCode: batch.code, palletCode: pallet.code, cartonCode: carton, sku: 'SKU001', unitCode: 'UID-F01-20261113-A-0001-000001', unitsInCarton: 12, productionDate: batch.productionDate, expirationDate: batch.expirationDate }] };
@@ -74,11 +83,67 @@ async function setup(hash = '', pathname = '/') {
       return { status: 200, ok: true, json: async () => data };
     },
   });
+  if (pathname === '/reports')
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../wwwroot/reports.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../wwwroot/app.js'), 'utf8'), context);
   await new Promise(resolve => setImmediate(resolve));
   vm.runInContext("signedIn({name:'Admin'})", context);
   return { nodes, requests, location, context, run: source => vm.runInContext(source, context) };
 }
+
+test('factory reports apply date, warehouse and line filters and show the returned quantities', async () => {
+  const app = await setup('', '/reports');
+  assert.equal(app.nodes['breadcrumb-current'].textContent, 'Báo cáo nhà máy');
+  assert.equal(app.nodes.reports.hidden, false);
+  assert.equal(app.nodes.production.hidden, true);
+  await app.run('initializeFactoryReports()');
+  assert.match(app.nodes['report-warehouse'].textContent, /Kho chưa xuất/);
+  app.nodes['report-from'].value = '2026-11-01';
+  app.nodes['report-to'].value = '2026-11-30';
+  app.nodes['report-warehouse'].value = 'warehouse';
+  await app.run('loadFactoryReport()');
+  assert.ok(app.requests.includes('/api/reports/dispatches?from=2026-11-01&to=2026-11-30&warehouseId=warehouse'));
+  assert.match(app.nodes['report-rows'].textContent, /Kho Bình Tân.*240/);
+  app.nodes['report-line'].value = 'A';
+  await app.run("switchFactoryReport('production')");
+  assert.ok(app.requests.includes('/api/reports/production?from=2026-11-01&to=2026-11-30&line=A'));
+  assert.match(app.nodes['report-rows'].textContent, /SKU001.*240/);
+  assert.match(app.nodes['report-chart-legend'].textContent, /SKU001 · Bánh tươi/);
+  assert.match(app.nodes['report-line-rows'].textContent, /13\/11\/2026A.*240/);
+  assert.equal(app.nodes['report-trend'].hidden, false);
+});
+
+test('production chart keeps small quantities readable alongside a production spike and preserves zero days', async () => {
+  const app = await setup('', '/reports');
+  const points = [], labels = [];
+  const context = {
+    scale() {}, measureText: text => ({ width: text.length * 7 }),
+    beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {},
+    fillText: (text, x, y) => labels.push({ text, x, y }),
+    arc: (x, y) => points.push({ x, y }),
+  };
+  app.nodes['report-chart'].getContext = () => context;
+  app.nodes['report-chart'].getBoundingClientRect = () => ({ width: 900, height: 320 });
+  app.context.window = { devicePixelRatio: 1 };
+  const quantities = [0, 120, 360, 3600, 12720];
+  app.context.chartRows = quantities.map((unitCount, index) => ({
+    productionDate: `2026-11-0${index + 1}`, productionLine: 'A', sku: 'SKU001', productName: 'Sữa',
+    batchCount: 1, palletCount: 1, cartonCount: 10, unitCount,
+  }));
+  app.run("renderProductionReport(chartRows, '2026-11-01', '2026-11-05')");
+  assert.equal(points[0].y, 290, 'zero production stays on the baseline');
+  assert.ok(points[0].y - points[1].y > 70, '120 units must remain visible beside a 12,720-unit spike');
+  assert.ok(points.every(point => Number.isFinite(point.y) && point.y >= 16 && point.y <= 290));
+  assert.ok(points.slice(1).every((point, index) => point.y < points[index].y));
+  assert.match(app.nodes['report-chart-scale-note'].textContent, /logarit/);
+  assert.ok(labels.some(label => label.text === '0'));
+
+  points.length = 0;
+  app.context.chartRows = app.context.chartRows.map(row => ({ ...row, unitCount: 0 }));
+  app.run("renderProductionReport(chartRows, '2026-11-01', '2026-11-05')");
+  assert.ok(points.every(point => point.y === 290), 'an all-zero series remains finite and on the baseline');
+  assert.doesNotMatch(app.nodes['report-chart-scale-note'].textContent, /logarit/);
+});
 
 test('each workflow route displays only its own page content after sign-in', async () => {
   const issuance = await setup('', '/issuance');
@@ -308,23 +373,33 @@ test('dispatch-note page also requires vehicle and driver before the confirm pop
   assert.match(html, /id="ready-driver-name"[^>]*required/);
 });
 
-test('line-SKU filtering and packaging spec auto-fill work on production form', async () => {
+test('production requires a published SKU with a packaging spec and permission on the selected line', async () => {
   const app = await setup('', '/production');
   app.run(`
     catalogProducts = [
       { id: 'sku-1', sku: 'SKU001', name: 'Nước suối 500ml', status: 'Published' },
-      { id: 'sku-2', sku: 'SKU002', name: 'Trà xanh 330ml', status: 'Published' }
+      { id: 'sku-2', sku: 'SKU002', name: 'Trà xanh 330ml', status: 'Published' },
+      { id: 'sku-3', sku: 'SKU003', name: 'Nước cam', status: 'Published' },
+      { id: 'sku-4', sku: 'SKU004', name: 'Sữa', status: 'Draft' }
     ];
     standards = {
-      packagingSpecs: [{ productId: 'sku-1', sku: 'SKU001', productName: 'Nước suối 500ml', cartonsPerPallet: 40, unitsPerCarton: 24 }],
-      lineRules: [{ productionLine: 'A', productId: 'sku-1', sku: 'SKU001', productName: 'Nước suối 500ml' }]
+      packagingSpecs: [
+        { productId: 'sku-1', sku: 'SKU001', productName: 'Nước suối 500ml', cartonsPerPallet: 40, unitsPerCarton: 24 },
+        { productId: 'sku-3', sku: 'SKU003', productName: 'Nước cam', cartonsPerPallet: 10, unitsPerCarton: 12 },
+        { productId: 'sku-4', sku: 'SKU004', productName: 'Sữa', cartonsPerPallet: 10, unitsPerCarton: 12 }
+      ],
+      lineRules: [
+        { productionLine: 'A', productId: 'sku-1', sku: 'SKU001' },
+        { productionLine: 'A', productId: 'sku-2', sku: 'SKU002' },
+        { productionLine: 'C', productId: 'sku-2', sku: 'SKU002' }
+      ]
     };
   `);
   app.nodes['production-line'].value = 'A';
   app.run(`openSkuPicker('production');`);
   assert.equal(app.nodes['sku-picker-dialog'].open, true);
   assert.match(app.nodes['sku-picker-table'].textContent, /SKU001/);
-  assert.doesNotMatch(app.nodes['sku-picker-table'].textContent, /SKU002/);
+  assert.doesNotMatch(app.nodes['sku-picker-table'].textContent, /SKU00[234]/);
 
   const pickBtn = find(app.nodes['sku-picker-table'], 'Chọn');
   assert.ok(pickBtn);
@@ -333,17 +408,37 @@ test('line-SKU filtering and packaging spec auto-fill work on production form', 
   assert.equal(app.nodes.products.value, 'sku-1');
   assert.equal(app.nodes['cartons-per-pallet'].value, 40);
   assert.equal(app.nodes['units-per-carton'].value, 24);
-  assert.equal(app.nodes['cartons-per-pallet'].readOnly, true);
-  assert.equal(app.nodes['units-per-carton'].readOnly, true);
+  assert.equal(app.nodes['btn-simulate-production'].disabled, false);
+  const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
+  assert.match(html, /id="cartons-per-pallet"[^>]*readonly/);
+  assert.match(html, /id="units-per-carton"[^>]*readonly/);
   assert.match(app.nodes['packaging-spec-hint'].textContent, /40 carton\/pallet/);
 
   app.nodes['production-line'].value = 'B';
   app.run(`openSkuPicker('production');`);
   assert.match(app.nodes['sku-picker-table'].textContent, /SKU001/);
-  assert.match(app.nodes['sku-picker-table'].textContent, /SKU002/);
+  assert.match(app.nodes['sku-picker-table'].textContent, /SKU003/);
+  assert.doesNotMatch(app.nodes['sku-picker-table'].textContent, /SKU00[24]/);
   app.run(`setProductionSku('sku-2');`);
-  assert.equal(app.nodes['cartons-per-pallet'].readOnly, false);
-  assert.equal(app.nodes['units-per-carton'].readOnly, false);
+  assert.equal(app.nodes.products.value, '');
+  assert.equal(app.nodes['cartons-per-pallet'].value, '');
+  assert.equal(app.nodes['units-per-carton'].value, '');
+  assert.equal(app.nodes['btn-simulate-production'].disabled, true);
+  app.nodes.products.value = 'sku-2';
+  app.nodes['production-form'].onsubmit({ preventDefault() {} });
+  assert.match(app.nodes.notice.textContent, /đã có quy chuẩn đóng gói/);
+  assert.ok(!app.requests.includes('/api/batches/simulate'));
+
+  app.nodes['production-line'].value = 'C';
+  app.nodes['production-line'].onchange();
+  app.run("openSkuPicker('production')");
+  assert.match(app.nodes['sku-picker-scope'].textContent, /Line C chưa có SKU phù hợp/);
+  assert.equal(find(app.nodes['sku-picker-table'], 'Chọn'), undefined);
+  app.nodes['sku-picker-dialog'].close();
+
+  app.run("openSkuPicker('spec')");
+  assert.match(app.nodes['sku-picker-table'].textContent, /SKU002.*Chưa cấu hình/);
+  app.nodes['sku-picker-dialog'].close();
 
   app.run(`openLineSkuDialog('A');`);
   assert.equal(app.nodes['line-sku-dialog'].open, true);
