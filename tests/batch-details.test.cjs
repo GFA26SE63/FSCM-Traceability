@@ -46,7 +46,7 @@ test('application shell uses the FSCM logo and exposes workflow navigation items
   assert.match(html, /id="session-loading" class="panel login session-loading"/);
   for (const id of ['production', 'issuance', 'traceability', 'master-data']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /href="\/master-data"><span class="nav-index">04<\/span><span>Cấu hình Master Data<\/span>/);
-  assert.match(html, /href="\/reports"><span>Báo cáo nhà máy<\/span>/);
+  assert.match(html, /href="\/reports"><span class="nav-index">05<\/span><span>Báo cáo nhà máy<\/span>/);
   assert.ok(fs.existsSync(path.join(__dirname, '../wwwroot/fscm-logo.png')));
   const program = fs.readFileSync(path.join(__dirname, '../Program.cs'), 'utf8');
   for (const route of ['/production', '/issuance', '/traceability', '/master-data', '/reports']) assert.ok(program.includes(`app.MapGet("${route}"`));
@@ -111,6 +111,38 @@ test('factory reports apply date, warehouse and line filters and show the return
   assert.match(app.nodes['report-chart-legend'].textContent, /SKU001 · Bánh tươi/);
   assert.match(app.nodes['report-line-rows'].textContent, /13\/11\/2026A.*240/);
   assert.equal(app.nodes['report-trend'].hidden, false);
+});
+
+test('production chart keeps small quantities readable alongside a production spike and preserves zero days', async () => {
+  const app = await setup('', '/reports');
+  const points = [], labels = [];
+  const context = {
+    scale() {}, measureText: text => ({ width: text.length * 7 }),
+    beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {},
+    fillText: (text, x, y) => labels.push({ text, x, y }),
+    arc: (x, y) => points.push({ x, y }),
+  };
+  app.nodes['report-chart'].getContext = () => context;
+  app.nodes['report-chart'].getBoundingClientRect = () => ({ width: 900, height: 320 });
+  app.context.window = { devicePixelRatio: 1 };
+  const quantities = [0, 120, 360, 3600, 12720];
+  app.context.chartRows = quantities.map((unitCount, index) => ({
+    productionDate: `2026-11-0${index + 1}`, productionLine: 'A', sku: 'SKU001', productName: 'Sữa',
+    batchCount: 1, palletCount: 1, cartonCount: 10, unitCount,
+  }));
+  app.run("renderProductionReport(chartRows, '2026-11-01', '2026-11-05')");
+  assert.equal(points[0].y, 290, 'zero production stays on the baseline');
+  assert.ok(points[0].y - points[1].y > 70, '120 units must remain visible beside a 12,720-unit spike');
+  assert.ok(points.every(point => Number.isFinite(point.y) && point.y >= 16 && point.y <= 290));
+  assert.ok(points.slice(1).every((point, index) => point.y < points[index].y));
+  assert.match(app.nodes['report-chart-scale-note'].textContent, /logarit/);
+  assert.ok(labels.some(label => label.text === '0'));
+
+  points.length = 0;
+  app.context.chartRows = app.context.chartRows.map(row => ({ ...row, unitCount: 0 }));
+  app.run("renderProductionReport(chartRows, '2026-11-01', '2026-11-05')");
+  assert.ok(points.every(point => point.y === 290), 'an all-zero series remains finite and on the baseline');
+  assert.doesNotMatch(app.nodes['report-chart-scale-note'].textContent, /logarit/);
 });
 
 test('each workflow route displays only its own page content after sign-in', async () => {

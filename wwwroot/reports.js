@@ -164,6 +164,13 @@ function drawProductionTrend() {
   const { days, products } = productionTrend;
   const sku = $('report-chart-sku').value;
   const series = sku ? products.filter(product => product.sku === sku) : products.slice(0, 5);
+  const values = series.flatMap(product => [...product.days.values()]);
+  const highest = Math.max(1, ...values);
+  const lowest = Math.min(...values.filter(value => value > 0));
+  const logarithmic = highest / lowest >= 10;
+  $('report-chart-scale-note').textContent = logarithmic
+    ? 'Trục sản lượng dùng thang logarit để dễ đọc các mức thấp khi có ngày tăng đột biến. Ngày không sản xuất vẫn ở mức 0.'
+    : 'Trục sản lượng dùng thang tuyến tính, bắt đầu từ 0.';
   $('report-chart-legend').replaceChildren(...series.map((product, index) => {
     const item = el('li', `${product.sku} · ${product.name}`);
     const key = el('span', null, 'report-legend-key');
@@ -182,20 +189,28 @@ function drawProductionTrend() {
   canvas.height = Math.round(height * dpr);
   context.scale(dpr, dpr);
   context.font = '12px Arial';
-  const highest = Math.max(1, ...series.flatMap(product => [...product.days.values()]));
   const step = Math.ceil(highest / 4);
-  const max = step * 4;
+  const magnitude = 10 ** Math.floor(Math.log10(highest));
+  const max = logarithmic ? Math.ceil(highest * 1.1 / magnitude) * magnitude : step * 4;
   const left = Math.ceil(context.measureText(reportNumber.format(max)).width) + 15;
   const right = width - 20;
   const top = 16;
   const bottom = height - 30;
   const x = index => days.length === 1 ? (left + right) / 2 : left + (right - left) * index / (days.length - 1);
-  const y = value => bottom - (bottom - top) * value / max;
+  // log1p preserves a finite, exact zero baseline while spreading small quantities.
+  const fraction = value => logarithmic ? Math.log1p(value) / Math.log1p(max) : value / max;
+  const y = value => bottom - (bottom - top) * fraction(value);
+  const ticks = logarithmic ? [0] : Array.from({ length: 5 }, (_, index) => step * index);
+  if (logarithmic) {
+    for (let value = 10 ** Math.max(0, Math.floor(Math.log10(lowest)) - 1); value < max; value *= 10)
+      ticks.push(value);
+    if (ticks.length > 1 && y(ticks.at(-1)) - y(max) < 28) ticks.pop();
+    ticks.push(max);
+  }
 
   context.fillStyle = '#4c6470';
   context.textAlign = 'right';
-  for (let index = 0; index <= 4; index++) {
-    const value = step * index;
+  for (const value of ticks) {
     context.strokeStyle = '#dde7e9';
     context.beginPath();
     context.moveTo(left, y(value));

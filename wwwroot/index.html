@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
-    <link rel="stylesheet" href="/app.css?v=factory-reports-1" />
-    <script src="/reports.js?v=factory-reports-1" defer></script>
+    <link rel="stylesheet" href="/app.css?v=factory-reports-2" />
+    <script src="/reports.js?v=factory-reports-2" defer></script>
     <script src="/app.js?v=factory-reports-1" defer></script>
   </head>
   <body>
@@ -26,7 +26,7 @@
         <a id="nav-issuance" href="/issuance"><span class="nav-index">02</span><span>Phát hành đến kho</span></a>
         <a id="nav-traceability" href="/traceability"><span class="nav-index">03</span><span>Truy xuất nguồn gốc</span></a>
         <a id="nav-master-data" href="/master-data"><span class="nav-index">04</span><span>Cấu hình Master Data</span></a>
-        <a id="nav-reports" href="/reports"><span>Báo cáo nhà máy</span></a>
+        <a id="nav-reports" href="/reports"><span class="nav-index">05</span><span>Báo cáo nhà máy</span></a>
       </nav>
       <p class="sidebar-note">Quản lý lô, pallet và hành trình hàng hóa từ nhà máy đến kho.</p>
     </aside>
@@ -361,6 +361,7 @@
               <div><h2 id="report-trend-title">Xu hướng sản xuất theo SKU</h2><p class="muted">Số thành phẩm theo ngày. Ngày không có sản lượng được hiển thị bằng 0.</p></div>
               <label>Sản phẩm<select id="report-chart-sku"></select></label>
             </div>
+            <p id="report-chart-scale-note" class="muted"></p>
             <canvas id="report-chart" role="img" aria-label="Xu hướng số thành phẩm theo ngày và SKU. Số liệu chi tiết có trong bảng bên dưới."></canvas>
             <ul id="report-chart-legend" class="report-chart-legend" aria-label="Chú giải biểu đồ"></ul>
           </section>
