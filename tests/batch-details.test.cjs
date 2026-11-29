@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 class Element {
-  constructor(tag) { this.tagName = tag; this.children = []; this.value = ''; this.hidden = false; this.open = false; this.attributes = {}; this.events = {}; this._text = ''; this.classList = { add() {}, remove() {} }; }
+  constructor(tag) { this.tagName = tag; this.children = []; this.value = ''; this.hidden = false; this.open = false; this.attributes = {}; this.events = {}; this.style = {}; this._text = ''; this.classList = { add() {}, remove() {} }; }
   set textContent(value) { this._text = String(value); this.children = []; }
   get textContent() { return this._text + this.children.map(c => c.textContent || '').join(''); }
   append(...children) { this.children.push(...children); }
@@ -31,7 +31,7 @@ const batch = { id: batchId, code: 'BID-F01-20261113-A-0001', factoryCode: 'F01'
 const pallet = { id: 'pallet', code: 'PID-F01-20261113-A-0001-0001', status: 'Dispatched', destinationWarehouseId: 'warehouse' };
 const carton = 'CID-F01-20261113-A-0001-0001';
 
-test('application shell uses the FSCM logo and exposes three sidebar navigation items', () => {
+test('application shell uses the FSCM logo and exposes workflow navigation items', () => {
   const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
   assert.match(html, /<a class="brand" href="\/"[^>]*>/);
   assert.match(html, /<img class="brand-logo" src="\/fscm-logo\.png" alt="FSCM"/);
@@ -46,9 +46,10 @@ test('application shell uses the FSCM logo and exposes three sidebar navigation 
   assert.match(html, /id="session-loading" class="panel login session-loading"/);
   for (const id of ['production', 'issuance', 'traceability', 'master-data']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /href="\/master-data"><span class="nav-index">04<\/span><span>Cấu hình Master Data<\/span>/);
+  assert.match(html, /href="\/reports"><span>Báo cáo nhà máy<\/span>/);
   assert.ok(fs.existsSync(path.join(__dirname, '../wwwroot/fscm-logo.png')));
   const program = fs.readFileSync(path.join(__dirname, '../Program.cs'), 'utf8');
-  for (const route of ['/production', '/issuance', '/traceability', '/master-data']) assert.ok(program.includes(`app.MapGet("${route}"`));
+  for (const route of ['/production', '/issuance', '/traceability', '/master-data', '/reports']) assert.ok(program.includes(`app.MapGet("${route}"`));
 });
 async function setup(hash = '', pathname = '/') {
   const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
@@ -66,7 +67,15 @@ async function setup(hash = '', pathname = '/') {
       const url = new URL(request, 'http://factory.test/');
       let data;
       if (url.pathname === '/api/session') return { status: 401, ok: false, json: async () => ({}) };
-      if (url.pathname === '/api/batches') data = [{ batch, sku: 'SKU001', productName: 'Product', pallets: [pallet], cartonCount: 20, unitCount: 240 }];
+      if (url.pathname === '/api/reports/dispatches') data = {
+        warehouses: [{ id: 'warehouse', name: 'Kho Bình Tân' }],
+        rows: [{ dispatchDate: '2026-11-14', warehouseId: 'warehouse', palletCount: 2, cartonCount: 20, unitCount: 240 }],
+      };
+      else if (url.pathname === '/api/reports/production') data = [
+        { productionDate: '2026-11-13', productionLine: 'A', sku: 'SKU001', productName: 'Bánh tươi', batchCount: 1, palletCount: 2, cartonCount: 20, unitCount: 240 },
+      ];
+      else if (url.pathname === '/api/catalog/warehouses' && pathname === '/reports') data = [{ id: 'empty-warehouse', name: 'Kho chưa xuất' }];
+      else if (url.pathname === '/api/batches') data = [{ batch, sku: 'SKU001', productName: 'Product', pallets: [pallet], cartonCount: 20, unitCount: 240 }];
       else if (url.pathname === '/api/batches/' + batchId) data = { batch, sku: 'SKU001', productName: 'Product', pallets: [{ pallet, cartonCount: 20, unitCount: 240 }], cartonCount: 20, unitCount: 240 };
       else if (url.pathname.endsWith('/mapping')) data = { page: Number(url.searchParams.get('page')), pageSize: 50, totalCount: 120,
         items: [{ batchCode: batch.code, palletCode: pallet.code, cartonCode: carton, sku: 'SKU001', unitCode: 'UID-F01-20261113-A-0001-000001', unitsInCarton: 12, productionDate: batch.productionDate, expirationDate: batch.expirationDate }] };
@@ -74,11 +83,35 @@ async function setup(hash = '', pathname = '/') {
       return { status: 200, ok: true, json: async () => data };
     },
   });
+  if (pathname === '/reports')
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../wwwroot/reports.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../wwwroot/app.js'), 'utf8'), context);
   await new Promise(resolve => setImmediate(resolve));
   vm.runInContext("signedIn({name:'Admin'})", context);
   return { nodes, requests, location, context, run: source => vm.runInContext(source, context) };
 }
+
+test('factory reports apply date, warehouse and line filters and show the returned quantities', async () => {
+  const app = await setup('', '/reports');
+  assert.equal(app.nodes['breadcrumb-current'].textContent, 'Báo cáo nhà máy');
+  assert.equal(app.nodes.reports.hidden, false);
+  assert.equal(app.nodes.production.hidden, true);
+  await app.run('initializeFactoryReports()');
+  assert.match(app.nodes['report-warehouse'].textContent, /Kho chưa xuất/);
+  app.nodes['report-from'].value = '2026-11-01';
+  app.nodes['report-to'].value = '2026-11-30';
+  app.nodes['report-warehouse'].value = 'warehouse';
+  await app.run('loadFactoryReport()');
+  assert.ok(app.requests.includes('/api/reports/dispatches?from=2026-11-01&to=2026-11-30&warehouseId=warehouse'));
+  assert.match(app.nodes['report-rows'].textContent, /Kho Bình Tân.*240/);
+  app.nodes['report-line'].value = 'A';
+  await app.run("switchFactoryReport('production')");
+  assert.ok(app.requests.includes('/api/reports/production?from=2026-11-01&to=2026-11-30&line=A'));
+  assert.match(app.nodes['report-rows'].textContent, /SKU001.*240/);
+  assert.match(app.nodes['report-chart-legend'].textContent, /SKU001 · Bánh tươi/);
+  assert.match(app.nodes['report-line-rows'].textContent, /13\/11\/2026A.*240/);
+  assert.equal(app.nodes['report-trend'].hidden, false);
+});
 
 test('each workflow route displays only its own page content after sign-in', async () => {
   const issuance = await setup('', '/issuance');

@@ -4,8 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
-    <link rel="stylesheet" href="/app.css?v=master-data-3" />
-    <script src="/app.js?v=packaging-standard-1" defer></script>
+    <link rel="stylesheet" href="/app.css?v=factory-reports-1" />
+    <script src="/reports.js?v=factory-reports-1" defer></script>
+    <script src="/app.js?v=factory-reports-1" defer></script>
   </head>
   <body>
     <header>
@@ -25,6 +26,7 @@
         <a id="nav-issuance" href="/issuance"><span class="nav-index">02</span><span>Phát hành đến kho</span></a>
         <a id="nav-traceability" href="/traceability"><span class="nav-index">03</span><span>Truy xuất nguồn gốc</span></a>
         <a id="nav-master-data" href="/master-data"><span class="nav-index">04</span><span>Cấu hình Master Data</span></a>
+        <a id="nav-reports" href="/reports"><span>Báo cáo nhà máy</span></a>
       </nav>
       <p class="sidebar-note">Quản lý lô, pallet và hành trình hàng hóa từ nhà máy đến kho.</p>
     </aside>
@@ -336,6 +338,41 @@
             </form>
             <div id="packaging-specs-table" class="table-wrap"></div>
           </div>
+        </section>
+        <section id="reports" class="panel" hidden aria-labelledby="report-title">
+          <h1 id="report-title">Báo cáo nhà máy</h1>
+          <div class="issuance-subtabs" aria-label="Loại báo cáo">
+            <button type="button" id="report-tab-dispatches" class="subtab-btn active" aria-pressed="true">Xuất đến kho</button>
+            <button type="button" id="report-tab-production" class="subtab-btn" aria-pressed="false">Sản xuất</button>
+          </div>
+          <form id="report-filters" class="report-filters">
+            <label>Từ ngày<input id="report-from" type="date" required /></label>
+            <label>Đến ngày<input id="report-to" type="date" required /></label>
+            <label id="report-warehouse-field">Kho nhận<select id="report-warehouse"><option value="">Tất cả kho</option></select></label>
+            <label id="report-line-field" hidden>Dây chuyền<select id="report-line">
+              <option value="">Tất cả line</option><option>A</option><option>B</option><option>C</option><option>D</option>
+            </select></label>
+            <button class="primary" type="submit">Xem báo cáo</button>
+          </form>
+          <p id="report-status" role="status" aria-live="polite"></p>
+          <div id="report-totals" class="report-totals"></div>
+          <section id="report-trend" class="report-block" aria-labelledby="report-trend-title" hidden>
+            <div class="report-chart-head">
+              <div><h2 id="report-trend-title">Xu hướng sản xuất theo SKU</h2><p class="muted">Số thành phẩm theo ngày. Ngày không có sản lượng được hiển thị bằng 0.</p></div>
+              <label>Sản phẩm<select id="report-chart-sku"></select></label>
+            </div>
+            <canvas id="report-chart" role="img" aria-label="Xu hướng số thành phẩm theo ngày và SKU. Số liệu chi tiết có trong bảng bên dưới."></canvas>
+            <ul id="report-chart-legend" class="report-chart-legend" aria-label="Chú giải biểu đồ"></ul>
+          </section>
+          <section id="report-line-summary" class="report-block" aria-labelledby="report-line-title" hidden>
+            <h2 id="report-line-title">Sản lượng theo ngày và line</h2>
+            <div id="report-line-rows"></div>
+          </section>
+          <section id="report-detail" class="report-block" aria-labelledby="report-detail-title" hidden>
+            <h2 id="report-detail-title">Chi tiết theo ngày và kho nhận</h2>
+            <p id="report-detail-note" class="muted"></p>
+            <div id="report-rows"></div>
+          </section>
         </section>
         <dialog id="sku-picker-dialog" class="line-sku-dialog" aria-labelledby="sku-picker-title">
           <div class="dialog-header">
