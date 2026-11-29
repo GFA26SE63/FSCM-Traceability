@@ -225,8 +225,9 @@ public sealed class ProductionService(FactoryDbContext source, IFscmGateway fscm
             if (await source.Set<FactoryLineSkuRule>().AnyAsync(x => x.ProductionLine == data.ProductionLine, ct) &&
                 !await source.Set<FactoryLineSkuRule>().AnyAsync(x => x.ProductionLine == data.ProductionLine && x.ProductId == data.ProductId, ct))
                 throw FactoryException.Validation($"SKU {product.Sku} không thuộc danh sách được phép sản xuất trên Line {data.ProductionLine}.");
-            var spec = await source.Set<FactorySkuPackagingSpec>().AsNoTracking().SingleOrDefaultAsync(x => x.ProductId == data.ProductId, ct);
-            if (spec is not null && (data.CartonsPerPallet != spec.CartonsPerPallet || data.UnitsPerCarton != spec.UnitsPerCarton))
+            var spec = await source.Set<FactorySkuPackagingSpec>().AsNoTracking().SingleOrDefaultAsync(x => x.ProductId == data.ProductId, ct)
+                ?? throw FactoryException.Validation($"SKU {product.Sku} chưa có quy chuẩn đóng gói. Khai báo quy chuẩn trong Cấu hình Master Data trước khi sản xuất.");
+            if (data.CartonsPerPallet != spec.CartonsPerPallet || data.UnitsPerCarton != spec.UnitsPerCarton)
                 throw FactoryException.Validation($"SKU {product.Sku} phải dùng quy chuẩn {spec.CartonsPerPallet} carton/pallet và {spec.UnitsPerCarton} sản phẩm/carton.");
             // Serializable isolation + unique key protects a daily sequence across all four lines.
             var sequence = (await source.Set<FactoryProductionBatch>().Where(x => x.FactoryCode == data.FactoryCode && x.ProductionDate == data.ProductionDate)

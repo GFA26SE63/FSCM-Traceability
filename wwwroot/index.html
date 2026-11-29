@@ -105,7 +105,7 @@
                 <span class="field-label">SKU</span>
                 <input type="hidden" name="productId" id="products" required />
                 <button type="button" id="btn-pick-production-sku" class="picker-trigger">
-                  <span id="production-sku-display">Chọn SKU đang phát hành...</span>
+                  <span id="production-sku-display">Chọn SKU có quy chuẩn đóng gói...</span>
                   <span class="picker-action">Tìm &amp; chọn</span>
                 </button>
               </div>
@@ -133,7 +133,7 @@
                   name="cartonsPerPallet"
                   id="cartons-per-pallet"
                   type="number"
-                  value="10"
+                  readonly
                   min="1"
                   max="100"
                   step="1"
@@ -144,7 +144,7 @@
                   name="unitsPerCarton"
                   id="units-per-carton"
                   type="number"
-                  value="12"
+                  readonly
                   min="1"
                   max="1000"
                   step="1"
@@ -156,7 +156,7 @@
                 <span id="production-total"></span>
                 <div id="packaging-spec-hint" class="muted"></div>
               </div>
-              <button class="primary">Sản xuất & cấp mã</button>
+              <button id="btn-simulate-production" class="primary" disabled>Sản xuất &amp; cấp mã</button>
             </div>
           </form>
         </section>
