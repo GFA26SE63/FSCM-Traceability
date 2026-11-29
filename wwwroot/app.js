@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
-const page = ({ '/': 'production', '/production': 'production', '/issuance': 'issuance', '/traceability': 'traceability', '/master-data': 'master-data' })[location.pathname] || 'production';
-const pageTitles = { production: 'Điều hành traceability', issuance: 'Phát hành đến kho', traceability: 'Truy xuất nguồn gốc', 'master-data': 'Cấu hình Master Data' };
+const page = ({ '/': 'production', '/production': 'production', '/issuance': 'issuance', '/traceability': 'traceability', '/master-data': 'master-data', '/reports': 'reports' })[location.pathname] || 'production';
+const pageTitles = { production: 'Điều hành traceability', issuance: 'Phát hành đến kho', traceability: 'Truy xuất nguồn gốc', 'master-data': 'Cấu hình Master Data', reports: 'Báo cáo nhà máy' };
 let batches = [], warehouses = [], catalogProducts = [], standards = { packagingSpecs: [], lineRules: [] }, editingRuleLine = 'A', ruleDraftIds = new Set(), skuPickerTarget = 'production', selected = '', busy = false, operation = null, batchView = null;
 let readyPallets = [], selectedReadyPalletIds = new Set(), dispatchNotes = [];
 let currentIssuanceSubtab = 'ready-pallets';
@@ -15,9 +15,9 @@ const dispatchStatusMap = {
 function el(tag, text, className) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (className) e.className = className; return e; }
 function notice(text, error = false) { for (const id of ['notice', 'batch-notice']) { const n = $(id); if (n) { n.textContent = text; n.className = error ? 'error' : ''; } } }
 function showPage() {
-  for (const [id, owner] of Object.entries({ 'production-overview': 'production', production: 'production', issuance: 'issuance', traceability: 'traceability', 'master-data': 'master-data' }))
+  for (const [id, owner] of Object.entries({ 'production-overview': 'production', production: 'production', issuance: 'issuance', traceability: 'traceability', 'master-data': 'master-data', reports: 'reports' }))
     if ($(id)) $(id).hidden = owner !== page;
-  for (const [id, owner] of Object.entries({ 'nav-production': 'production', 'nav-issuance': 'issuance', 'nav-traceability': 'traceability', 'nav-master-data': 'master-data' }))
+  for (const [id, owner] of Object.entries({ 'nav-production': 'production', 'nav-issuance': 'issuance', 'nav-traceability': 'traceability', 'nav-master-data': 'master-data', 'nav-reports': 'reports' }))
     if ($(id)) $(id).setAttribute('aria-current', owner === page ? 'page' : 'false');
   if ($('breadcrumb-current')) $('breadcrumb-current').textContent = pageTitles[page];
   if (page === 'issuance') setIssuanceSubtab(currentIssuanceSubtab);
@@ -711,7 +711,17 @@ if ($('packaging-spec-form')) $('packaging-spec-form').onsubmit = e => {
     notice('Đã lưu quy chuẩn đóng gói cho SKU.');
   });
 };
-if ($('login-form')) $('login-form').onsubmit = e => { e.preventDefault(); run(async () => { const data = Object.fromEntries(new FormData(e.target)); const user = await api('/api/session/login', 'POST', data); e.target.reset(); signedIn(user); await loadCatalog(); await refresh(); await restoreBatchView(); notice(''); }); };
+async function loadCurrentPage() {
+  if (page === 'reports') {
+    await initializeFactoryReports();
+    return;
+  }
+  await loadCatalog();
+  await refresh();
+  await restoreBatchView();
+}
+if ($('login-form')) $('login-form').onsubmit = e => { e.preventDefault(); run(async () => { const data = Object.fromEntries(new FormData(e.target)); const user = await api('/api/session/login', 'POST', data); e.target.reset(); signedIn(user); await loadCurrentPage(); notice(''); }); };
+
 if ($('production-form')) $('production-form').onsubmit = e => {
   e.preventDefault();
   const productId = $('products')?.value;
@@ -745,9 +755,7 @@ if ($('trace-form')) $('trace-form').onsubmit = e => { e.preventDefault(); run(a
   try {
     const user = await api('/api/session');
     signedIn(user);
-    await loadCatalog();
-    await refresh();
-    await restoreBatchView();
+    await loadCurrentPage();
     notice('');
   } catch (e) {
     if ($('login') && !$('login').hidden) notice('');

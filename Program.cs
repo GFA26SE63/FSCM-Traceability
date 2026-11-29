@@ -24,6 +24,7 @@ public sealed class Program
                 ?? throw new InvalidOperationException("Set ConnectionStrings__TraceabilityConnection."), npgsql => npgsql.EnableRetryOnFailure()));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<ProductionService>();
+        builder.Services.AddScoped<FactoryReportService>();
         builder.Services.AddHttpClient<IFscmGateway, FscmGateway>((sp, http) => {
             http.BaseAddress = new Uri(sp.GetRequiredService<IConfiguration>()["Fscm:BaseUrl"] ?? throw new InvalidOperationException("Set Fscm__BaseUrl."));
             http.Timeout = TimeSpan.FromSeconds(20);
@@ -67,7 +68,7 @@ public sealed class Program
         {
             OnPrepareResponse = file =>
             {
-                if (file.File.Name is "app.js" or "index.html")
+                if (file.File.Name is "app.js" or "reports.js" or "index.html")
                     file.Context.Response.Headers.CacheControl = "no-cache";
             }
         });
@@ -87,6 +88,10 @@ public sealed class Program
         admin.MapPost("/session/logout", async (HttpContext c) => { await c.SignOutAsync(); return Results.NoContent(); });
         admin.MapGet("/catalog/products", async (HttpContext c, IFscmGateway gateway, CancellationToken ct) => await gateway.ProductsAsync(await Token(c), ct));
         admin.MapGet("/catalog/warehouses", async (HttpContext c, IFscmGateway gateway, CancellationToken ct) => await gateway.WarehousesAsync(await Token(c), ct));
+        admin.MapGet("/reports/dispatches", (DateOnly from, DateOnly to, Guid? warehouseId, FactoryReportService reports, CancellationToken ct) =>
+            reports.DispatchesAsync(from, to, warehouseId, ct));
+        admin.MapGet("/reports/production", (DateOnly from, DateOnly to, string? line, FactoryReportService reports, CancellationToken ct) =>
+            reports.ProductionAsync(from, to, line, ct));
         admin.MapGet("/standards", (ProductionService service, CancellationToken ct) => service.GetStandardsAsync(ct));
         admin.MapPost("/standards/packaging", async (UpsertPackagingSpecRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.UpsertPackagingSpecAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
@@ -142,6 +147,7 @@ public sealed class Program
         app.MapGet("/issuance", AppShell);
         app.MapGet("/traceability", AppShell);
         app.MapGet("/master-data", AppShell);
+        app.MapGet("/reports", AppShell);
         await app.RunAsync();
     }
 
