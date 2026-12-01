@@ -326,6 +326,48 @@ namespace Fscm.Traceability.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Fscm.Traceability.Models.FactoryReceiptSupplement", b =>
+                {
+                    b.Property<Guid>("ReceiptDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<string[]>("CoveredCartonCodes")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<Guid>("OriginalPalletId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OriginalReceiptDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReceiptCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.PrimitiveCollection<string[]>("ReceivedCartonCodes")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<Guid>("ReceivedPalletId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("ReceiptDocumentId");
+
+                    b.HasIndex("OriginalPalletId");
+
+                    b.HasIndex("ReceivedPalletId");
+
+                    b.ToTable("FACTORY_RECEIPT_SUPPLEMENT", (string)null);
+                });
+
             modelBuilder.Entity("Fscm.Traceability.Models.FactorySkuPackagingSpec", b =>
                 {
                     b.Property<Guid>("ProductId")
@@ -392,6 +434,20 @@ namespace Fscm.Traceability.Migrations
                     b.HasOne("Fscm.Traceability.Models.FactoryCarton", null)
                         .WithMany()
                         .HasForeignKey("CartonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+            modelBuilder.Entity("Fscm.Traceability.Models.FactoryReceiptSupplement", b =>
+                {
+                    b.HasOne("Fscm.Traceability.Models.FactoryPallet", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalPalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Fscm.Traceability.Models.FactoryPallet", null)
+                        .WithMany()
+                        .HasForeignKey("ReceivedPalletId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -13,16 +13,18 @@ public interface IFscmGateway
     Task<FscmWarehouse> WarehouseAsync(Guid id, string accessToken, CancellationToken ct);
     Task<FscmProduct[]> ProductsAsync(string accessToken, CancellationToken ct);
     Task<FscmWarehouse[]> WarehousesAsync(string accessToken, CancellationToken ct);
+    Task<Guid[]> HeldProductionIdsAsync(Guid[] batchIds, CancellationToken ct);
 }
 
-public sealed class FscmGateway(HttpClient http) : IFscmGateway
+public sealed class FscmGateway(HttpClient http, IConfiguration configuration) : IFscmGateway
 {
     private async Task<T> Send<T>(HttpMethod method, string path, object? body, string? token, CancellationToken ct,
-        string? notFoundMessage = null)
+        string? notFoundMessage = null, string? integrationKey = null)
     {
         using var request = new HttpRequestMessage(method, path);
         if (body is not null) request.Content = JsonContent.Create(body);
         if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (integrationKey is not null) request.Headers.Add("X-Traceability-Key", integrationKey);
         using var response = await http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.NotFound && notFoundMessage is not null)
             throw FactoryException.NotFound(notFoundMessage);
@@ -52,4 +54,24 @@ public sealed class FscmGateway(HttpClient http) : IFscmGateway
         return all.ToArray();
     }
     public Task<FscmWarehouse[]> WarehousesAsync(string token, CancellationToken ct) => Send<FscmWarehouse[]>(HttpMethod.Get, "api/v1/warehouses", null, token, ct);
+
+    public async Task<Guid[]> HeldProductionIdsAsync(Guid[] batchIds, CancellationToken ct)
+    {
+        var key = configuration["Integration:ApiKey"];
+        if (string.IsNullOrWhiteSpace(key) || key.Length < 32)
+            throw new FactoryException(503, "Chưa cấu hình kết nối kiểm tra thu hồi tại FSCM.");
+        try
+        {
+            return await Send<Guid[]>(HttpMethod.Post, "api/v1/factory-traceability/production-holds", batchIds, null, ct,
+                integrationKey: key);
+        }
+        catch (HttpRequestException)
+        {
+            throw new FactoryException(503, "Chưa kết nối được FSCM để kiểm tra lô thu hồi. Thử lại trước khi xuất.");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new FactoryException(503, "FSCM phản hồi quá thời gian kiểm tra lô thu hồi. Thử lại trước khi xuất.");
+        }
+    }
 }
