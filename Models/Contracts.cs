@@ -27,7 +27,8 @@ public sealed record LoginRequest(string Identifier, string Password);
 /// <summary>Dispatch from the batch dialog. Vehicle and driver are required, the same as a dispatch note (PXN).</summary>
 public sealed record DispatchRequest(Guid DestinationWarehouseId, Guid[]? PalletIds = null,
     string? VehicleNumber = null, string? DriverName = null, string? Note = null);
-public sealed record PalletOverview(FactoryPallet Pallet, int CartonCount, int UnitCount);
+public sealed record PalletOverview(FactoryPallet Pallet, int CartonCount, int UnitCount,
+    ReceiptReconciliation? ReceiptReconciliation = null);
 public sealed record BatchDetail(FactoryProductionBatch Batch, string Sku, string ProductName,
     PalletOverview[] Pallets, int CartonCount, int UnitCount);
 public sealed record MappingRow
@@ -98,7 +99,8 @@ public sealed record FactoryDispatchPalletItem(
     int UnitCount,
     string Status,
     DateTimeOffset? ReceivedAt,
-    string? ReceiptInspectionJson
+    string? ReceiptInspectionJson,
+    ReceiptReconciliation? ReceiptReconciliation = null
 );
 
 public sealed record FactoryDispatchNoteDetail(

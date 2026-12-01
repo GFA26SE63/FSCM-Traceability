@@ -247,7 +247,7 @@ async function openDispatchNote(id) {
   const content = $('dispatch-detail-content');
   content.replaceChildren(grid, el('h3', 'Danh sách pallet xuất kho trong phiếu'));
 
-  content.append(table(['STT', 'Mã Pallet', 'Mã Lô (BID)', 'SKU · Sản phẩm', 'NSX / HSD', 'Thùng', 'SP', 'Trạng thái tại kho'], data.pallets.map((p, idx) => {
+  content.append(table(['STT', 'Mã Pallet', 'Mã Lô (BID)', 'SKU · Sản phẩm', 'NSX / HSD', 'Thùng', 'SP', 'Trạng thái tại kho', 'Đối soát thiếu'], data.pallets.map((p, idx) => {
     const pStatusText = p.status === 'Received' ? 'Đã nhận kho' : 'Đang vận chuyển';
     const pBadgeClass = p.status === 'Received' ? 'badge-success' : 'badge-warning';
     return [
@@ -258,9 +258,34 @@ async function openDispatchNote(id) {
       date(p.productionDate) + ' / ' + date(p.expirationDate),
       String(p.cartonCount),
       String(p.unitCount),
-      el('span', pStatusText, 'badge ' + pBadgeClass)
+      el('span', pStatusText, 'badge ' + pBadgeClass),
+      shortageSummary(p.receiptReconciliation)
     ];
   })));
+  appendReceiptSupplements(content, data.pallets);
+}
+
+function shortageSummary(reconciliation) {
+  if (!reconciliation || !reconciliation.initialMissingCount) return '—';
+  const remaining = reconciliation.outstandingCartonCodes.length;
+  return `Đã bù ${reconciliation.initialMissingCount - remaining} · Còn thiếu ${remaining}`;
+}
+
+function appendReceiptSupplements(section, pallets) {
+  const supplements = new Map();
+  for (const pallet of pallets) {
+    for (const receipt of pallet.receiptReconciliation?.supplements ?? []) {
+      supplements.set(receipt.receiptDocumentId, receipt);
+    }
+  }
+  if (supplements.size === 0) return;
+  section.append(el('h3', 'Lịch sử nhận bổ sung'), table(
+    ['Phiếu nhập bổ sung', 'Ngày nhận', 'Pallet thiếu', 'Pallet thực nhận', 'Tem thực nhận', 'Tem thiếu đã bù'],
+    [...supplements.values()].map(receipt => [
+      code(receipt.receiptCode), datetime(receipt.receivedAt), code(receipt.originalPalletCode), code(receipt.receivedPalletCode),
+      receipt.receivedCartonCodes.join(', '), receipt.coveredCartonCodes.join(', '),
+    ])
+  ));
 }
 
 function saveBatchView() {
@@ -321,10 +346,11 @@ function renderBatch() {
       await api('/api/batches/' + view.batch.id + '/dispatch', 'POST', { destinationWarehouseId: select.value, palletIds: [...selectedPallets], ...transport }); await refresh(); notice('Đã phát hành pallet. Đã lưu phiếu xuất xưởng tại nhà máy.'); }); };
     section.append(form);
   }
-  section.append(table([...(packed ? ['Chọn'] : []), 'Pallet code', 'Carton', 'Sản phẩm', 'Trạng thái', 'Kho đích', 'QR'], view.pallets.map(row => {
+  section.append(table([...(packed ? ['Chọn'] : []), 'Pallet code', 'Carton', 'Sản phẩm', 'Trạng thái', 'Kho đích', 'Đối soát thiếu', 'QR'], view.pallets.map(row => {
     const p = row.pallet, actions = el('div', null, 'row-actions');
     actions.append(button('Xem carton', () => chooseMapping(p.code)), link('In QR', '/api/pallets/' + encodeURIComponent(p.code) + '/labels'));
-    const cells = [code(p.code), row.cartonCount, row.unitCount, status[p.status], warehouseName(p.destinationWarehouseId), actions];
+    const cells = [code(p.code), row.cartonCount, row.unitCount, status[p.status], warehouseName(p.destinationWarehouseId),
+      shortageSummary(row.receiptReconciliation), actions];
     if (!packed) return cells;
     if (p.status !== 'Packed') return ['', ...cells];
     const checkbox = el('input'); checkbox.type = 'checkbox'; checkbox.className = 'pallet-check'; checkbox.setAttribute('aria-label', 'Chọn phát hành ' + p.code);
@@ -340,6 +366,7 @@ function renderBatch() {
   if (inspectionRows.length) {
     section.append(el('h3', 'Kết quả kiểm đếm tại kho'), table(['Pallet', 'CID', 'Kết quả', 'Lý do', 'Vị trí cách ly'], inspectionRows));
   }
+  appendReceiptSupplements(section, view.pallets);
   if ($('mapping-pallet')) {
     $('mapping-pallet').replaceChildren(new Option('Tất cả pallet', ''));
     view.pallets.forEach(row => $('mapping-pallet').append(new Option(row.pallet.code, row.pallet.code)));
