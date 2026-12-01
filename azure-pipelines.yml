@@ -58,22 +58,8 @@ stages:
                     inlineScript: |
                       az webapp deploy --resource-group "$(azureResourceGroup)" --name "fscm-traceability" --src-path "$(Pipeline.Workspace)/traceability/fscm-traceability.zip" --type zip --clean true --restart true
 
-  - stage: ApproveProduction
-    dependsOn: DeployTest
-    jobs:
-      - job: ManualApproval
-        pool: server
-        timeoutInMinutes: 4320
-        steps:
-          - task: ManualValidation@1
-            timeoutInMinutes: 1440
-            inputs:
-              notifyUsers: ''
-              instructions: 'Verify the test deployment and production configuration before approving.'
-              onTimeout: reject
-
   - stage: DeployProduction
-    dependsOn: ApproveProduction
+    dependsOn: DeployTest
     jobs:
       - deployment: AppServiceProduction
         environment: traceability-production
