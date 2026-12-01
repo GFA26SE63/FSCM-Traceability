@@ -30,16 +30,17 @@ application restarts and package deployments.
 
 ## Azure DevOps pipeline
 
-The manual pipeline in `azure-pipelines.yml` restores, builds, tests, publishes
-`FSCM.Traceability.csproj`, zips only the publish output, and deploys it through
-Azure CLI. It follows the FSCM Backend delivery setup and uses its existing
+The pipeline in `azure-pipelines.yml` builds and tests once, deploys the published
+ZIP to test, then waits for manual validation before deploying the same ZIP to
+production. It follows the FSCM Backend delivery setup and uses its existing
 Azure Resource Manager service connection, `sc-fscm-dev`.
 
 | Pipeline value | Configured value |
 |---|---|
 | Azure service connection | `sc-fscm-dev` |
 | Resource group | `rg-fmcg-dev` |
-| Azure Web App | `fscm-traceability` |
+| Test Web App | `fscm-traceability` |
+| Production Web App | `traceability-production` |
 
 The service connection must retain the permissions already used by Backend to
 deploy into `rg-fmcg-dev`.
@@ -51,7 +52,8 @@ GitHub is the source of truth. The GitHub workflow
 Azure DevOps repository. Create an Azure DevOps PAT with **Code: Read & write**
 for that repository, then store it only as the GitHub repository Actions secret
 `AZURE_DEVOPS_PAT`. Azure DevOps receives the mirrored `main` branch and the
-pipeline automatically validates and deploys it to App Service.
+pipeline automatically validates and deploys it to the test App Service. Approve
+the manual validation only after testing and configuring production.
 
 ## First database migration
 
