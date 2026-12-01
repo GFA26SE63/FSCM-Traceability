@@ -3,6 +3,7 @@ on:
   push:
     branches: [main, staging, develop, feature/hai-sprint]
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
     branches: [main, staging, develop]
   workflow_dispatch:
 permissions:
@@ -23,4 +24,6 @@ jobs:
           node-version: 22
       - run: dotnet restore FSCM.Traceability.slnx
       - run: dotnet build FSCM.Traceability.slnx --configuration Release --no-restore
+      - run: dotnet test FSCM.Traceability.slnx --configuration Release --no-build
       - run: node --check wwwroot/app.js
+      - run: node --test tests/batch-details.test.cjs
