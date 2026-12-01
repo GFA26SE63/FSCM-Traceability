@@ -1,12 +1,12 @@
 # Branch protection and releases
 
-Normal changes use `work branch â†’ develop â†’ staging â†’ main`. All three protected
+Normal changes use `work branch -> develop -> staging -> main`. All three protected
 branches require a pull request, successful `branch-flow` and application CI,
 and resolved review conversations. No reviewer approval is required. Direct
 pushes, force pushes, branch deletion, and routine bypass are disabled.
 
 Use **Create a merge commit** for promotions and back-merges. Do not squash or
-rebase `develop â†’ staging`, `staging â†’ main`, or `main â†’ develop`: preserving
+rebase `develop -> staging`, `staging -> main`, or `main -> develop`: preserving
 ancestry avoids repeatedly promoting already integrated changes. After each
 production release, back-merge main into develop and promote develop to staging
 so strict up-to-date checks can pass on the next release.
@@ -19,13 +19,13 @@ so strict up-to-date checks can pass on the next release.
    hotfix includes the current main tip. If main moves, merge it into the hotfix
    and wait for the new CI run.
 4. Merge the PR using a merge commit and verify production deployment.
-5. Immediately open and merge a `main â†’ develop` PR (back-merge), resolving any
+5. Immediately open and merge a `main -> develop` PR (back-merge), resolving any
    conflicts without discarding ongoing development. CI is still required.
-6. Promote `develop â†’ staging` so the next release contains the fix. Do not push
+6. Promote `develop -> staging` so the next release contains the fix. Do not push
    directly to staging and do not cherry-pick when a back-merge can preserve history.
 
-`staging â†’ develop` and arbitrary work branches directly targeting `staging`
-or `main` are rejected. `main â†’ develop` is an explicit synchronization route,
+`staging -> develop` and arbitrary work branches directly targeting `staging`
+or `main` are rejected. `main -> develop` is an explicit synchronization route,
 not a way to bypass CI. The hotfix name alone is not a review of its scope;
 keep the PR focused and inspect its diff before merging.
 
