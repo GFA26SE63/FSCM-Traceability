@@ -30,9 +30,11 @@ application restarts and package deployments.
 
 ## Azure DevOps pipeline
 
-The pipeline in `azure-pipelines.yml` builds and tests once, deploys the published
-ZIP to test, then automatically deploys the same ZIP to production after the
-test deployment succeeds. It follows the FSCM Backend delivery setup and uses its existing
+The pipeline in `azure-pipelines.yml` builds and tests once per run. The
+`develop` branch deploys the published ZIP to test; `main` deploys to production.
+Promote changes through `develop → staging → main`; staging is the integration
+checkpoint and does not deploy either App Service.
+It follows the FSCM Backend delivery setup and uses its existing
 Azure Resource Manager service connection, `sc-fscm-dev`.
 
 | Pipeline value | Configured value |
@@ -52,7 +54,7 @@ GitHub is the source of truth. The GitHub workflow
 Azure DevOps repository. Create an Azure DevOps PAT with **Code: Read & write**
 for that repository, then store it only as the GitHub repository Actions secret
 `AZURE_DEVOPS_PAT`. Azure DevOps receives the mirrored `main` branch and the
-pipeline automatically validates and deploys it to both App Services in sequence.
+pipeline automatically validates and deploys it to the production App Service.
 
 ## First database migration
 
