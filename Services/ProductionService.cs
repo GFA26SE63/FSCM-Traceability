@@ -11,7 +11,7 @@ using Npgsql;
 
 namespace Fscm.Traceability.Services;
 
-public sealed class ProductionService(FactoryDbContext source, IFscmGateway fscm, TimeProvider clock)
+public sealed partial class ProductionService(FactoryDbContext source, IFscmGateway fscm, TimeProvider clock)
 {
     public static string BatchCode(string factory, DateOnly date, string line, int sequence) => $"BID-{factory}-{date:yyyyMMdd}-{line}-{sequence:D4}";
     public static string DispatchNoteCode(string factory, DateOnly date, int sequence) => $"PXN-{factory}-{date:yyyyMMdd}-{sequence:D4}";
@@ -57,8 +57,10 @@ public sealed class ProductionService(FactoryDbContext source, IFscmGateway fscm
             where palletIds.Contains(c.PalletId)
             group u by c.PalletId into g select new { Id = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Id, x => x.Count, ct);
+        var reconciliation = await ReceiptReconciliationsAsync(pallets, ct);
         return new(batch, batch.Sku, batch.ProductName,
-            pallets.Select(p => new PalletOverview(p, cartonCounts.GetValueOrDefault(p.Id), unitCounts.GetValueOrDefault(p.Id))).ToArray(),
+            pallets.Select(p => new PalletOverview(p, cartonCounts.GetValueOrDefault(p.Id), unitCounts.GetValueOrDefault(p.Id),
+                reconciliation.GetValueOrDefault(p.Id))).ToArray(),
             cartonCounts.Values.Sum(), unitCounts.Values.Sum());
     }
 
@@ -313,6 +315,7 @@ public sealed class ProductionService(FactoryDbContext source, IFscmGateway fscm
             throw FactoryException.Conflict("Chỉ có thể xuất các pallet ở trạng thái 'Đã đóng pallet' (Packed). Có pallet đã phát hành.");
 
         var batchIds = pallets.Select(p => p.ProductionBatchId).Distinct().ToArray();
+        await EnsureProductionNotHeldAsync(batchIds, ct);
         var batches = await source.Set<FactoryProductionBatch>().AsNoTracking().Where(b => batchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, ct);
 
         var palletIds = pallets.Select(p => p.Id).ToArray();
@@ -452,6 +455,7 @@ public sealed class ProductionService(FactoryDbContext source, IFscmGateway fscm
         var cartonCounts = await source.Set<FactoryCarton>().Where(c => palletIds.Contains(c.PalletId)).GroupBy(c => c.PalletId)
             .Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count, ct);
 
+        var reconciliation = await ReceiptReconciliationsAsync(pallets.Select(x => x.Pallet).ToArray(), ct);
         var items = pallets.Select(x =>
         {
             var cCount = cartonCounts.GetValueOrDefault(x.Pallet.Id);
@@ -467,7 +471,8 @@ public sealed class ProductionService(FactoryDbContext source, IFscmGateway fscm
                 cCount * x.Batch.UnitsPerCarton,
                 x.Pallet.Status,
                 x.Pallet.ReceivedAt,
-                x.Pallet.ReceiptInspectionJson
+                x.Pallet.ReceiptInspectionJson,
+                reconciliation.GetValueOrDefault(x.Pallet.Id)
             );
         }).ToArray();
 
@@ -504,6 +509,7 @@ public sealed class ProductionService(FactoryDbContext source, IFscmGateway fscm
         if (pallets.All(x => x.Status != "Packed" && x.DestinationWarehouseId == destination)) return batchId;
         if (pallets.Any(x => x.Status != "Packed")) throw FactoryException.Conflict("Pallet đã phát hành; không đổi kho đích. Chỉ chọn pallet chưa xuất.");
 
+        await EnsureProductionNotHeldAsync([batchId], ct);
         var batch = await source.Set<FactoryProductionBatch>().AsNoTracking().SingleAsync(b => b.Id == batchId, ct);
         var pIds = pallets.Select(p => p.Id).ToArray();
         var cartonCounts = await source.Set<FactoryCarton>().Where(c => pIds.Contains(c.PalletId)).GroupBy(c => c.PalletId)

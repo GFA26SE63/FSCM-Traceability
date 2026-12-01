@@ -231,6 +231,20 @@ test('inspection details show missing and quarantined cartons without treating t
   assert.ok(text.includes('Hỏng · cách ly')); assert.ok(text.includes('Q-01')); assert.ok(text.includes('Thiếu')); assert.ok(text.includes('C-MISSING'));
 });
 
+test('batch detail keeps the original inspection and shows the remaining shortage after replacement', async () => {
+  const app = await setup(); await app.run(`openBatch('${batchId}')`);
+  app.context.inspection = JSON.stringify([{ CartonCode: 'C-MISSING', Disposition: 'Missing', Reason: 'Absent' }]);
+  app.context.reconciliation = { initialMissingCount: 1, outstandingCartonCodes: [], supplements: [{
+    receiptCode: 'PNK-BO-SUNG', originalPalletCode: pallet.code, receivedPalletCode: 'PID-THAY-THE',
+    receivedCartonCodes: ['CID-THAY-THE'], coveredCartonCodes: ['C-MISSING'],
+  }] };
+  app.run('batchView.pallets[0].pallet.receiptInspectionJson = inspection; batchView.pallets[0].receiptReconciliation = reconciliation; renderBatch()');
+  const text = app.nodes['batch-detail'].textContent;
+  assert.match(text, /ThiếuC-MISSING|C-MISSINGThiếu/);
+  assert.match(text, /Đã bù 1 · Còn thiếu 0/);
+  assert.match(text, /PNK-BO-SUNG.*PID-THAY-THE.*CID-THAY-THE/);
+});
+
 test('dispatch form sends only selected packed pallets and excludes already dispatched pallets', async () => {
   const app = await setup(); await app.run(`openBatch('${batchId}')`);
   app.run(`batchView.pallets.push({ pallet: { id: 'new-1', code: 'PID-NEW-1', status: 'Packed' }, cartonCount: 1, unitCount: 12 });
