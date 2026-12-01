@@ -1,9 +1,9 @@
 name: Traceability CI
 on:
   push:
-    branches: [main, develop, feature/hai-sprint]
+    branches: [main, staging, develop, feature/hai-sprint]
   pull_request:
-    branches: [main, develop]
+    branches: [main, staging, develop]
   workflow_dispatch:
 permissions:
   contents: read
