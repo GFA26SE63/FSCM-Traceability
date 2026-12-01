@@ -1,6 +1,7 @@
 trigger:
   branches:
     include:
+      - develop
       - main
 pr: none
 
@@ -8,17 +9,41 @@ variables:
   vmImage: ubuntu-24.04
   azureServiceConnection: sc-fscm-dev
   azureResourceGroup: rg-fmcg-dev
-  azureWebAppName: fscm-traceability
-  publishDirectory: $(Build.ArtifactStagingDirectory)/publish
   packagePath: $(Build.ArtifactStagingDirectory)/fscm-traceability.zip
 
 stages:
-  - stage: Deploy
-    displayName: Validate, publish, and deploy
+  - stage: Build
     jobs:
-      - deployment: AppService
-        displayName: Deploy Traceability code
-        environment: traceability-production
+      - job: Package
+        pool:
+          vmImage: $(vmImage)
+        steps:
+          - checkout: self
+          - task: UseDotNet@2
+            inputs:
+              packageType: sdk
+              version: 10.x
+          - script: dotnet restore FSCM.Traceability.slnx
+          - script: dotnet build FSCM.Traceability.slnx --configuration Release --no-restore
+          - script: dotnet test FSCM.Traceability.slnx --configuration Release --no-build
+          - script: node --test tests/batch-details.test.cjs
+          - script: dotnet publish FSCM.Traceability.csproj --configuration Release --no-restore --output "$(Build.ArtifactStagingDirectory)/publish"
+          - task: ArchiveFiles@2
+            inputs:
+              rootFolderOrFile: $(Build.ArtifactStagingDirectory)/publish
+              includeRootFolder: false
+              archiveType: zip
+              archiveFile: $(packagePath)
+              replaceExistingArchive: true
+          - publish: $(packagePath)
+            artifact: traceability
+
+  - stage: DeployTest
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/develop'))
+    jobs:
+      - deployment: AppServiceTest
+        environment: traceability-test
         pool:
           vmImage: $(vmImage)
         strategy:
@@ -26,40 +51,35 @@ stages:
             deploy:
               steps:
                 - checkout: self
-                - task: UseDotNet@2
-                  displayName: Install .NET SDK
-                  inputs:
-                    packageType: sdk
-                    version: 10.x
-                - script: dotnet restore FSCM.Traceability.slnx
-                  displayName: Restore
-                - script: dotnet build FSCM.Traceability.slnx --configuration Release --no-restore
-                  displayName: Build
-                - script: dotnet test FSCM.Traceability.slnx --configuration Release --no-build
-                  displayName: Test .NET
-                - script: node --test tests/batch-details.test.cjs
-                  displayName: Test web UI regression
-                - script: dotnet publish FSCM.Traceability.csproj --configuration Release --no-restore --output "$(publishDirectory)"
-                  displayName: Publish application
-                - task: ArchiveFiles@2
-                  displayName: Package publish output
-                  inputs:
-                    rootFolderOrFile: $(publishDirectory)
-                    includeRootFolder: false
-                    archiveType: zip
-                    archiveFile: $(packagePath)
-                    replaceExistingArchive: true
+                - download: current
+                  artifact: traceability
                 - task: AzureCLI@2
-                  displayName: Deploy package to Windows App Service
                   inputs:
                     azureSubscription: $(azureServiceConnection)
                     scriptType: bash
                     scriptLocation: inlineScript
                     inlineScript: |
-                      az webapp deploy \
-                        --resource-group "$(azureResourceGroup)" \
-                        --name "$(azureWebAppName)" \
-                        --src-path "$(packagePath)" \
-                        --type zip \
-                        --clean true \
-                        --restart true
+                      bash scripts/Verify-AzureTestTarget.sh
+                      az webapp deploy --resource-group "$(azureResourceGroup)" --name "fscm-traceability" --src-path "$(Pipeline.Workspace)/traceability/fscm-traceability.zip" --type zip --clean true --restart true
+
+  - stage: DeployProduction
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: AppServiceProduction
+        environment: traceability-production
+        pool:
+          vmImage: $(vmImage)
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: traceability
+                - task: AzureCLI@2
+                  inputs:
+                    azureSubscription: $(azureServiceConnection)
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      az webapp deploy --resource-group "$(azureResourceGroup)" --name "traceability-production" --src-path "$(Pipeline.Workspace)/traceability/fscm-traceability.zip" --type zip --clean true --restart true
