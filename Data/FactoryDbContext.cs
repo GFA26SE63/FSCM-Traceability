@@ -33,6 +33,13 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         p.HasIndex(x => x.DispatchNoteId);
         p.HasOne<FactoryProductionBatch>().WithMany().HasForeignKey(x => x.ProductionBatchId).OnDelete(DeleteBehavior.Restrict);
         p.HasOne<FactoryDispatchNote>().WithMany().HasForeignKey(x => x.DispatchNoteId).OnDelete(DeleteBehavior.SetNull);
+        var supplement = model.Entity<FactoryReceiptSupplement>();
+        supplement.ToTable("FACTORY_RECEIPT_SUPPLEMENT");
+        supplement.HasKey(x => x.ReceiptDocumentId);
+        supplement.Property(x => x.ReceiptDocumentId).ValueGeneratedNever();
+        supplement.Property(x => x.ReceiptCode).HasMaxLength(100);
+        supplement.HasOne<FactoryPallet>().WithMany().HasForeignKey(x => x.OriginalPalletId).OnDelete(DeleteBehavior.Restrict);
+        supplement.HasOne<FactoryPallet>().WithMany().HasForeignKey(x => x.ReceivedPalletId).OnDelete(DeleteBehavior.Restrict);
         var d = model.Entity<FactoryDispatchNote>();
         d.ToTable("FACTORY_DISPATCH_NOTE");
         d.HasKey(x => x.Id);
