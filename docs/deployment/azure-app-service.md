@@ -56,12 +56,42 @@ for that repository, then store it only as the GitHub repository Actions secret
 `AZURE_DEVOPS_PAT`. Azure DevOps receives the mirrored `main` branch and the
 pipeline automatically validates and deploys it to the production App Service.
 
-## First database migration
+## Database migrations before deployment
 
-After the first code deployment, use the App Service Kudu console in
-`D:\home\site\wwwroot` to run:
+Both deploy stages now run migrations before replacing the application ZIP:
+
+| Source branch | App Service/database target |
+| --- | --- |
+| develop | fscm-traceability / test |
+| main | traceability-production / production |
+| staging and other branches | No migration/deployment |
+
+The migration task downloads the current run's package, reads the corresponding
+Azure App Service settings, verifies test/production use different host+database,
+and extracts the package into a private temporary directory. It runs the published
+assembly with --list-migrations, then --migrate using only the target's settings.
+Secret files are deleted on exit and are never added to artifacts or source.
+Existing startup auto-migration behavior is preserved, but is no longer the only
+release migration mechanism. Backend's pipeline does not migrate this database.
+
+Migration or validation failure blocks the following deploy task (succeeded()).
+There is no seed/reset/drop/downgrade command or fallback to another database.
+Keep both App Services configured correctly; the existing service connection
+sc-fscm-dev must be able to read both apps' settings and the agent must reach
+PostgreSQL. Unresolved Key Vault references or access/network errors fail closed.
+The selected database login must have permission to apply the reviewed migrations.
+
+Review migration changes in the PR, release on develop/test first and inspect the
+pending migration IDs in logs. Promote to main only after test verification.
+For destructive changes use multiple compatible releases; a migration may already
+be applied even if a later package deployment fails. Inspect history and recover
+forward rather than deleting history or resetting data.
+
+For an explicitly requested manual maintenance run, Kudu in
+`D:\home\site\wwwroot` can use:
 
 ```powershell
+dotnet .\FSCM.Traceability.dll --list-migrations
 dotnet .\FSCM.Traceability.dll --migrate
 ```
 

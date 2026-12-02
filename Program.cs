@@ -44,6 +44,15 @@ public sealed class Program
         builder.Services.AddRateLimiter(options => options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })));
         var app = builder.Build();
+        if (args.Contains("--list-migrations"))
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            var database = scope.ServiceProvider.GetRequiredService<FactoryDbContext>().Database;
+            var pending = (await database.GetPendingMigrationsAsync()).ToArray();
+            Console.WriteLine($"Pending Traceability migrations: {pending.Length}");
+            foreach (var migration in pending) Console.WriteLine(migration);
+            return;
+        }
         if (args.Contains("--migrate"))
         {
             await MigrateFactoryDatabaseAsync(app.Services);
