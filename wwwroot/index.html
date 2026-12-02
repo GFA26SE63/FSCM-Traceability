@@ -118,8 +118,9 @@
                   type="date"
                   required /></label
               ><label
-                >Hạn sử dụng<input name="expirationDate" type="date" required
-              /></label>
+                >Hạn sử dụng<input name="expirationDate" id="production-expiry" type="date" readonly aria-describedby="production-expiry-hint" />
+                <small id="production-expiry-hint" class="muted" aria-live="polite"></small>
+              </label>
               <label
                 >Số pallet<input
                   name="palletCount"
