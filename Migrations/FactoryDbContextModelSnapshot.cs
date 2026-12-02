@@ -94,6 +94,15 @@ namespace Fscm.Traceability.Migrations
                     b.Property<string>("Note")
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("OriginalDispatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OriginalPalletId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OriginalReceiptId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("PalletCodesJson")
                         .IsRequired()
                         .HasColumnType("text");
@@ -112,6 +121,12 @@ namespace Fscm.Traceability.Migrations
 
                     b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("OriginalDispatchId");
+
+                    b.HasIndex("OriginalPalletId");
+
+                    b.HasIndex("OriginalReceiptId");
 
                     b.ToTable("FACTORY_DISPATCH_NOTE", (string)null);
                 });
@@ -413,6 +428,14 @@ namespace Fscm.Traceability.Migrations
                         .HasForeignKey("PalletId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Fscm.Traceability.Models.FactoryDispatchNote", b =>
+                {
+                    b.HasOne("Fscm.Traceability.Models.FactoryDispatchNote", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalDispatchId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Fscm.Traceability.Models.FactoryPallet", b =>

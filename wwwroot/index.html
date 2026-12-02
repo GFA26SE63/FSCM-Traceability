@@ -211,7 +211,11 @@
               <p class="muted">Lưu vết và quản lý toàn bộ phiếu xuất xưởng (PXN) đã lập tại nhà máy, tra cứu tình trạng tiếp nhận và in phiếu xuất kho kiêm vận chuyển nội bộ.</p>
               <button type="button" id="btn-refresh-dispatches" class="btn-sm">Làm mới sổ xuất</button>
             </div>
+            <div class="dispatch-filters-bar">
+              <input id="dispatch-notes-search" type="search" aria-label="Tìm phiếu xuất theo mã PXN, kho nhận, biển số hoặc tài xế" placeholder="Mã PXN, kho, xe, tài xế…" maxlength="200" autocomplete="off" />
+            </div>
             <div id="dispatch-notes-table" class="table-wrap"></div>
+            <nav id="dispatch-notes-pager" class="mapping-pager" aria-label="Phân trang phiếu xuất"></nav>
           </div>
 
           <!-- View 3: Danh sách lô sản xuất (Batch list) -->

@@ -14,7 +14,17 @@ public sealed record UpsertPackagingSpecRequest(Guid ProductId, int UnitsPerCart
 public sealed record SetLineSkusRequest(string ProductionLine, Guid[] ProductIds);
 public sealed record ProductionStandardsResponse(FactorySkuPackagingSpec[] PackagingSpecs, FactoryLineSkuRule[] LineRules);
 public sealed record FactoryBatchView(FactoryProductionBatch Batch, string Sku, string ProductName, FactoryPallet[] Pallets, int CartonCount, int UnitCount);
-public sealed record PalletManifest(FactoryPallet Pallet, FactoryProductionBatch Batch, string Sku, string ProductName, FactoryCarton[] Cartons);
+public sealed record PalletManifest(FactoryPallet Pallet, FactoryProductionBatch Batch, string Sku, string ProductName, FactoryCarton[] Cartons,
+    FactoryReplacementSource? Replacement = null);
+public sealed record FactoryReplacementSource(Guid OriginalDispatchId, Guid OriginalPalletId, Guid OriginalReceiptId, string DispatchCode);
+public sealed record FactoryReplacementDispatch(Guid Id, string Code, Guid OriginalPalletId, int CartonCount, string[] PalletCodes);
+public sealed record WarehouseReplacementReceipt(Guid ReceiptId, string ReceiptCode, string PalletCode, string[] ReceivedCodes);
+public sealed record WarehouseShortage(string PalletCode, string[] MissingCartonCodes, WarehouseReplacementReceipt[] Supplements,
+    string ReceiptCode, string ReceiptStatus);
+public sealed record FactoryReplacementProgress(Guid OriginalPalletId, string PalletCode, Guid ReceiptId, string ReceiptCode,
+    int InitialShortage, int Dispatched, int Received, int Outstanding, int AvailableToDispatch,
+    FactoryReplacementDispatch[] Dispatches, WarehouseReplacementReceipt[] Receipts);
+public sealed record FactoryReplacementOverview(Guid OriginalDispatchId, string OriginalDispatchCode, FactoryReplacementProgress[] Pallets);
 public sealed record SourceTrace(FactoryProductionBatch Batch, string Sku, FactoryPallet? Pallet, FactoryCarton? Carton,
     FactoryProductUnit? Unit, FactoryProductUnit[] Units, string[] CartonCodes, Guid[] DestinationWarehouseIds);
 public sealed record ReceiptAcknowledgement(Guid PalletId, Guid ReceiptDocumentId, Guid WarehouseId, DateTimeOffset ReceivedAt, string? ReceiptInspectionJson = null);
@@ -66,7 +76,9 @@ public sealed record CreateDispatchNoteRequest(
     Guid[] PalletIds,
     string? VehicleNumber = null,
     string? DriverName = null,
-    string? Note = null
+    string? Note = null,
+    Guid? OriginalDispatchId = null,
+    Guid? OriginalPalletId = null
 );
 
 public sealed record FactoryDispatchNoteSummary(
@@ -86,6 +98,8 @@ public sealed record FactoryDispatchNoteSummary(
     string Status,
     string[] PalletCodes
 );
+
+public sealed record FactoryDispatchNotePage(FactoryDispatchNoteSummary[] Items, int Page, int PageSize, int TotalCount);
 
 public sealed record FactoryDispatchPalletItem(
     Guid PalletId,
