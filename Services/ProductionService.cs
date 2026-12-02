@@ -332,6 +332,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             totalUnits += cCount * b.UnitsPerCarton;
         }
 
+        var replacement = await ValidateReplacementAsync(request, batches.Values, totalCartons, accessToken, ct);
         var factoryCode = batches.Values.First().FactoryCode;
         var today = VietnamDate(clock.GetUtcNow());
 
@@ -354,6 +355,9 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
 
         var dispatchNote = new FactoryDispatchNote
         {
+            OriginalDispatchId = replacement?.OriginalDispatchId,
+            OriginalPalletId = replacement?.OriginalPalletId,
+            OriginalReceiptId = replacement?.OriginalReceiptId,
             Id = Guid.NewGuid(),
             Code = noteCode,
             FactoryCode = factoryCode,
@@ -407,9 +411,39 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
     {
         var notes = await source.Set<FactoryDispatchNote>().AsNoTracking()
             .OrderByDescending(x => x.DispatchedAt)
+            .ThenByDescending(x => x.Code)
             .Take(100)
             .ToArrayAsync(ct);
 
+        return await SummarizeDispatchNotesAsync(notes, ct);
+    }
+
+    public async Task<FactoryDispatchNotePage> PageDispatchNotesAsync(string? search, int page, int pageSize, CancellationToken ct)
+    {
+        search = search?.Trim();
+        if (page < 1 || pageSize is < 1 or > 100 || search?.Length > 200)
+            throw FactoryException.Validation("Số trang, số dòng hoặc từ khóa tìm kiếm không hợp lệ.");
+
+        var query = source.Set<FactoryDispatchNote>().AsNoTracking();
+        if (!string.IsNullOrEmpty(search))
+        {
+            const string escape = "\\";
+            var pattern = "%" + search.Replace(escape, escape + escape).Replace("%", escape + "%").Replace("_", escape + "_") + "%";
+            query = query.Where(note => EF.Functions.ILike(note.Code, pattern, escape)
+                || EF.Functions.ILike(note.DestinationWarehouseName, pattern, escape)
+                || EF.Functions.ILike(note.VehicleNumber ?? "", pattern, escape)
+                || EF.Functions.ILike(note.DriverName ?? "", pattern, escape));
+        }
+
+        var total = await query.CountAsync(ct);
+        page = Math.Min(page, Math.Max(1, (int)Math.Ceiling((double)total / pageSize)));
+        var notes = await query.OrderByDescending(x => x.DispatchedAt).ThenByDescending(x => x.Code)
+            .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(ct);
+        return new(await SummarizeDispatchNotesAsync(notes, ct), page, pageSize, total);
+    }
+
+    private async Task<FactoryDispatchNoteSummary[]> SummarizeDispatchNotesAsync(FactoryDispatchNote[] notes, CancellationToken ct)
+    {
         if (notes.Length == 0) return [];
         var noteIds = notes.Select(n => n.Id).ToArray();
 
@@ -567,6 +601,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
         from note in notes.DefaultIfEmpty()
         where pallet.Status == "Dispatched" && pallet.DestinationWarehouseId.HasValue
             && warehouseIds.Contains(pallet.DestinationWarehouseId.Value)
+            && (note == null || note.OriginalReceiptId == null)
         orderby pallet.DispatchedAt, pallet.Code
         select new DispatchedPallet(pallet.Id, pallet.Code, pallet.DestinationWarehouseId!.Value,
             pallet.DispatchedAt, batch.Code, batch.Sku, batch.ProductName,
@@ -596,7 +631,11 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
         var pallet = await source.Set<FactoryPallet>().AsNoTracking().SingleOrDefaultAsync(x => x.Code == code, ct)
             ?? throw FactoryException.NotFound("Không tìm thấy pallet trong traceability nhà máy.");
         var batch = await source.Set<FactoryProductionBatch>().AsNoTracking().SingleAsync(x => x.Id == pallet.ProductionBatchId, ct);
-        return new(pallet, batch, batch.Sku, batch.ProductName, await source.Set<FactoryCarton>().AsNoTracking().Where(x => x.PalletId == pallet.Id).OrderBy(x => x.Sequence).ToArrayAsync(ct));
+        var replacement = await source.Set<FactoryDispatchNote>().Where(x => x.Id == pallet.DispatchNoteId && x.OriginalReceiptId != null)
+            .Select(x => new FactoryReplacementSource(x.OriginalDispatchId!.Value, x.OriginalPalletId!.Value, x.OriginalReceiptId!.Value, x.Code))
+            .SingleOrDefaultAsync(ct);
+        return new(pallet, batch, batch.Sku, batch.ProductName,
+            await source.Set<FactoryCarton>().AsNoTracking().Where(x => x.PalletId == pallet.Id).OrderBy(x => x.Sequence).ToArrayAsync(ct), replacement);
     }
 
     public async Task<SourceTrace> TraceAsync(string code, CancellationToken ct)

@@ -370,6 +370,36 @@ test('dispatch notes table renders factory dispatch notes with print link and st
   assert.ok(printLink);
   assert.equal(printLink.href, '/api/dispatches/note-1/print');
 });
+
+test('dispatch book pages through results and resets the page when search changes', async () => {
+  const app = await setup('', '/issuance');
+  app.context.note = { id: 'note-1', code: 'PXN-001', destinationWarehouseName: 'Kho Thủ Đức', status: 'Dispatched',
+    palletCount: 2, cartonCount: 20, unitCount: 240, dispatchedAt: '2026-11-21T14:30:00Z' };
+  app.run(`globalThis.dispatchRequests = []; api = async url => {
+    dispatchRequests.push(url);
+    const params = new URLSearchParams(url.split('?')[1]);
+    const page = Number(params.get('page'));
+    return { page, pageSize: 10, totalCount: params.has('search') ? 0 : 17,
+      items: params.has('search') ? [] : [{ ...note, code: 'PXN-00' + page }] };
+  };`);
+  await app.run('loadDispatchNotes()');
+  const pager = app.nodes['dispatch-notes-pager'];
+  assert.match(pager.textContent, /17 phiếu · Trang 1\/2/);
+  assert.equal(find(pager, 'Trang trước').disabled, true);
+  await find(pager, 'Trang sau').onclick();
+  assert.match(app.nodes['dispatch-notes-table'].textContent, /PXN-002/);
+  assert.equal(find(pager, 'Trang sau').disabled, true);
+
+  const search = app.nodes['dispatch-notes-search'];
+  search.value = '  Kho Bình Chánh  ';
+  await search.oninput();
+  const requests = app.run('dispatchRequests');
+  const query = new URL(requests.at(-1), 'http://factory.test').searchParams;
+  assert.equal(query.get('search'), 'Kho Bình Chánh');
+  assert.equal(query.get('page'), '1');
+  assert.match(app.nodes['dispatch-notes-table'].textContent, /Không tìm thấy phiếu xuất phù hợp/);
+});
+
 test('dispatch-note page also requires vehicle and driver before the confirm popup', async () => {
   const app = await setup('', '/issuance');
   app.run(`readyPallets = [{ palletId: 'p-1', palletCode: 'PID-1', batchId: 'b', batchCode: 'BID', sku: 'SKU001', productName: 'Sữa', productionLine: 'A', productionDate: '2026-11-21', expirationDate: '2026-12-05', cartonCount: 10, unitCount: 120 }];

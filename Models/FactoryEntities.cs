@@ -39,6 +39,9 @@ public sealed class FactoryPallet
 public sealed class FactoryDispatchNote
 {
     public Guid Id { get; set; }
+    public Guid? OriginalDispatchId { get; set; }
+    public Guid? OriginalPalletId { get; set; }
+    public Guid? OriginalReceiptId { get; set; }
     public string Code { get; set; } = "";
     public string FactoryCode { get; set; } = "F01";
     public Guid DestinationWarehouseId { get; set; }

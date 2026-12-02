@@ -122,7 +122,11 @@ public sealed class Program
         admin.MapPost("/dispatches", async (CreateDispatchNoteRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.CreateDispatchNoteAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), c.User.Identity?.Name ?? "Admin", await Token(c), ct));
         admin.MapGet("/dispatches", (ProductionService service, CancellationToken ct) => service.ListDispatchNotesAsync(ct));
+        admin.MapGet("/dispatches/paged", (ProductionService service, CancellationToken ct, string? search, int page = 1, int pageSize = 10) =>
+            service.PageDispatchNotesAsync(search, page, pageSize, ct));
         admin.MapGet("/dispatches/{id:guid}", (Guid id, ProductionService service, CancellationToken ct) => service.DispatchNoteDetailAsync(id, ct));
+        admin.MapGet("/dispatches/{id:guid}/replacements", async (Guid id, HttpContext c, ProductionService service, CancellationToken ct) =>
+            await service.ReplacementOverviewAsync(id, await Token(c), ct));
         admin.MapGet("/dispatches/{id:guid}/print", async (Guid id, ProductionService service, CancellationToken ct) =>
             Results.Content(FactoryLabels.DispatchNote(await service.DispatchNoteDetailAsync(id, ct)), "text/html; charset=utf-8"));
         // Whole-batch QR sheet (batch + pallets, optionally cartons). Admin UI only; not part of the FSCM integration API.
@@ -140,6 +144,8 @@ public sealed class Program
             return await next(context);
         });
         integration.MapGet("/pallets/{code}/manifest", (string code, ProductionService service, CancellationToken ct) => service.ManifestAsync(code, ct));
+        integration.MapGet("/receipts/{id:guid}/replacement-dispatches", (Guid id, ProductionService service, CancellationToken ct) =>
+            service.ReplacementDispatchesAsync(id, ct));
         integration.MapGet("/dispatches", ([Microsoft.AspNetCore.Mvc.FromQuery] Guid[] warehouseIds,
             ProductionService service, CancellationToken ct) => service.DispatchedAsync(warehouseIds, ct));
         integration.MapGet("/pallets/dispatch-info", ([Microsoft.AspNetCore.Mvc.FromQuery] Guid[] palletIds,

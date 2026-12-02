@@ -45,6 +45,9 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         d.HasKey(x => x.Id);
         d.Property(x => x.Code).HasMaxLength(80);
         d.HasIndex(x => x.Code).IsUnique();
+        d.HasIndex(x => x.OriginalReceiptId);
+        d.HasIndex(x => x.OriginalPalletId);
+        d.HasOne<FactoryDispatchNote>().WithMany().HasForeignKey(x => x.OriginalDispatchId).OnDelete(DeleteBehavior.Restrict);
         d.Property(x => x.FactoryCode).HasMaxLength(12);
         d.Property(x => x.DestinationWarehouseName).HasMaxLength(200);
         d.Property(x => x.VehicleNumber).HasMaxLength(50);

@@ -14,6 +14,7 @@ public interface IFscmGateway
     Task<FscmProduct[]> ProductsAsync(string accessToken, CancellationToken ct);
     Task<FscmWarehouse[]> WarehousesAsync(string accessToken, CancellationToken ct);
     Task<Guid[]> HeldProductionIdsAsync(Guid[] batchIds, CancellationToken ct);
+    Task<WarehouseShortage[]> ReceiptShortagesAsync(Guid receiptId, string accessToken, CancellationToken ct);
 }
 
 public sealed class FscmGateway(HttpClient http, IConfiguration configuration) : IFscmGateway
@@ -54,6 +55,8 @@ public sealed class FscmGateway(HttpClient http, IConfiguration configuration) :
         return all.ToArray();
     }
     public Task<FscmWarehouse[]> WarehousesAsync(string token, CancellationToken ct) => Send<FscmWarehouse[]>(HttpMethod.Get, "api/v1/warehouses", null, token, ct);
+    public Task<WarehouseShortage[]> ReceiptShortagesAsync(Guid receiptId, string token, CancellationToken ct) =>
+        Send<WarehouseShortage[]>(HttpMethod.Get, $"api/v1/warehouse-documents/{receiptId}/receipt-reports", null, token, ct);
 
     public async Task<Guid[]> HeldProductionIdsAsync(Guid[] batchIds, CancellationToken ct)
     {
