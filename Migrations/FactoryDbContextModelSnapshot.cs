@@ -94,6 +94,15 @@ namespace Fscm.Traceability.Migrations
                     b.Property<string>("Note")
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("OriginalDispatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OriginalPalletId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OriginalReceiptId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("PalletCodesJson")
                         .IsRequired()
                         .HasColumnType("text");
@@ -112,6 +121,12 @@ namespace Fscm.Traceability.Migrations
 
                     b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("OriginalDispatchId");
+
+                    b.HasIndex("OriginalPalletId");
+
+                    b.HasIndex("OriginalReceiptId");
 
                     b.ToTable("FACTORY_DISPATCH_NOTE", (string)null);
                 });
@@ -271,6 +286,9 @@ namespace Fscm.Traceability.Migrations
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)");
 
+                    b.Property<DateTimeOffset?>("OfflineSkuSyncedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("OperationKey")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -297,10 +315,16 @@ namespace Fscm.Traceability.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<int?>("ShelfLifeHoursUsed")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Sku")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
+
+                    b.Property<DateTimeOffset?>("SkuMasterUpdatedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("UnitsPerCarton")
                         .HasColumnType("integer");
@@ -368,6 +392,23 @@ namespace Fscm.Traceability.Migrations
                     b.ToTable("FACTORY_RECEIPT_SUPPLEMENT", (string)null);
                 });
 
+            modelBuilder.Entity("Fscm.Traceability.Models.FactorySkuMasterSnapshot", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProductsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset>("SyncedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("FACTORY_SKU_MASTER_SNAPSHOT", (string)null);
+                });
+
             modelBuilder.Entity("Fscm.Traceability.Models.FactorySkuPackagingSpec", b =>
                 {
                     b.Property<Guid>("ProductId")
@@ -415,6 +456,14 @@ namespace Fscm.Traceability.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Fscm.Traceability.Models.FactoryDispatchNote", b =>
+                {
+                    b.HasOne("Fscm.Traceability.Models.FactoryDispatchNote", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalDispatchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Fscm.Traceability.Models.FactoryPallet", b =>
                 {
                     b.HasOne("Fscm.Traceability.Models.FactoryDispatchNote", null)
@@ -437,6 +486,7 @@ namespace Fscm.Traceability.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
+
             modelBuilder.Entity("Fscm.Traceability.Models.FactoryReceiptSupplement", b =>
                 {
                     b.HasOne("Fscm.Traceability.Models.FactoryPallet", null)

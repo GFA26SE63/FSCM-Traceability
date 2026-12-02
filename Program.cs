@@ -24,6 +24,8 @@ public sealed class Program
                 ?? throw new InvalidOperationException("Set ConnectionStrings__TraceabilityConnection."), npgsql => npgsql.EnableRetryOnFailure()));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<ProductionService>();
+        builder.Services.AddScoped<FactorySkuMasterService>();
+        builder.Services.AddHostedService<FactorySkuMasterSyncWorker>();
         builder.Services.AddScoped<FactoryReportService>();
         builder.Services.AddHttpClient<IFscmGateway, FscmGateway>((sp, http) => {
             http.BaseAddress = new Uri(sp.GetRequiredService<IConfiguration>()["Fscm:BaseUrl"] ?? throw new InvalidOperationException("Set Fscm__BaseUrl."));
@@ -38,6 +40,7 @@ public sealed class Program
             options.Cookie.HttpOnly = true; options.Cookie.SameSite = SameSiteMode.Strict;
             options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
             options.ExpireTimeSpan = TimeSpan.FromHours(8);
+            options.SlidingExpiration = false;
             options.EventsType = typeof(FactorySessionEvents);
         });
         builder.Services.AddAuthorization(options => options.AddPolicy("FactoryAdmin", p => p.RequireAuthenticatedUser().RequireRole("Admin")));
@@ -68,7 +71,11 @@ public sealed class Program
                 { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { message = "Thiếu xác nhận yêu cầu từ giao diện traceability." }); return; }
                 await next();
             }
-            catch (FactoryException error) { context.Response.StatusCode = error.Status; await context.Response.WriteAsJsonAsync(new { message = error.Message }); }
+            catch (FactoryException error)
+            {
+                context.Response.StatusCode = error.Status;
+                await context.Response.WriteAsJsonAsync(new { message = error.Message, currentShelfLifeHours = error.CurrentShelfLifeHours });
+            }
             catch (HttpRequestException) { context.Response.StatusCode = 503; await context.Response.WriteAsJsonAsync(new { message = "Không kết nối được FSCM. Thử lại sau." }); }
             catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested) { context.Response.StatusCode = 503; await context.Response.WriteAsJsonAsync(new { message = "Dịch vụ FSCM phản hồi quá thời gian chờ." }); }
         });
@@ -93,28 +100,31 @@ public sealed class Program
             return Results.Ok(session.User);
         }).RequireRateLimiting("login");
         var admin = app.MapGroup("/api").RequireAuthorization("FactoryAdmin");
-        admin.MapGet("/session", (HttpContext c) => new { name = c.User.Identity!.Name });
-        admin.MapPost("/session/logout", async (HttpContext c) => { await c.SignOutAsync(); return Results.NoContent(); });
-        admin.MapGet("/catalog/products", async (HttpContext c, IFscmGateway gateway, CancellationToken ct) => await gateway.ProductsAsync(await Token(c), ct));
+        var offline = FactoryOfflineAccess.Metadata;
+        admin.MapGet("/session", (HttpContext c) => new { name = c.User.Identity!.Name, offline = FactoryOfflineAccess.IsOffline(c) }).WithMetadata(offline);
+        admin.MapPost("/session/logout", async (HttpContext c) => { await c.SignOutAsync(); return Results.NoContent(); }).WithMetadata(offline);
+        admin.MapGet("/catalog/products", async (HttpContext c, FactorySkuMasterService master, CancellationToken ct) =>
+            await master.ProductsAsync(await Token(c), FactoryOfflineAccess.IsOffline(c), ct)).WithMetadata(offline);
         admin.MapGet("/catalog/warehouses", async (HttpContext c, IFscmGateway gateway, CancellationToken ct) => await gateway.WarehousesAsync(await Token(c), ct));
         admin.MapGet("/reports/dispatches", (DateOnly from, DateOnly to, Guid? warehouseId, FactoryReportService reports, CancellationToken ct) =>
             reports.DispatchesAsync(from, to, warehouseId, ct));
         admin.MapGet("/reports/production", (DateOnly from, DateOnly to, string? line, FactoryReportService reports, CancellationToken ct) =>
             reports.ProductionAsync(from, to, line, ct));
-        admin.MapGet("/standards", (ProductionService service, CancellationToken ct) => service.GetStandardsAsync(ct));
+        admin.MapGet("/standards", (ProductionService service, CancellationToken ct) => service.GetStandardsAsync(ct)).WithMetadata(offline);
         admin.MapPost("/standards/packaging", async (UpsertPackagingSpecRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.UpsertPackagingSpecAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
         admin.MapDelete("/standards/packaging/{productId:guid}", async (Guid productId, ProductionService service, CancellationToken ct) =>
             { await service.DeletePackagingSpecAsync(productId, ct); return Results.NoContent(); });
         admin.MapPost("/standards/line-skus", async (SetLineSkusRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.SetLineSkusAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
-        admin.MapGet("/batches", (ProductionService service, CancellationToken ct) => service.ListAsync(ct));
-        admin.MapGet("/batches/{id:guid}", (Guid id, ProductionService service, CancellationToken ct) => service.DetailAsync(id, ct));
+        admin.MapGet("/batches", (ProductionService service, CancellationToken ct) => service.ListAsync(ct)).WithMetadata(offline);
+        admin.MapGet("/batches/{id:guid}", (Guid id, ProductionService service, CancellationToken ct) => service.DetailAsync(id, ct)).WithMetadata(offline);
         admin.MapGet("/batches/{id:guid}/mapping", (Guid id, ProductionService service, CancellationToken ct,
             string level = "cartons", string? pallet = null, string? carton = null, string? search = null, int page = 1, int pageSize = 50) =>
-            service.MappingAsync(id, level, pallet, carton, search, page, pageSize, ct));
+            service.MappingAsync(id, level, pallet, carton, search, page, pageSize, ct)).WithMetadata(offline);
         admin.MapPost("/batches/simulate", async (SimulateProductionRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
-            new { id = await service.SimulateAsync(request, c.Request.Headers["Idempotency-Key"].ToString(), Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct) });
+            new { id = await service.SimulateAsync(request, c.Request.Headers["Idempotency-Key"].ToString(),
+                Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct, FactoryOfflineAccess.IsOffline(c)) }).WithMetadata(offline);
         admin.MapPost("/batches/{id:guid}/dispatch", async (Guid id, DispatchRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             new { id = await service.DispatchAsync(id, request.DestinationWarehouseId, await Token(c), ct, request.PalletIds,
                 request.VehicleNumber, request.DriverName, request.Note) });
@@ -122,15 +132,19 @@ public sealed class Program
         admin.MapPost("/dispatches", async (CreateDispatchNoteRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.CreateDispatchNoteAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), c.User.Identity?.Name ?? "Admin", await Token(c), ct));
         admin.MapGet("/dispatches", (ProductionService service, CancellationToken ct) => service.ListDispatchNotesAsync(ct));
+        admin.MapGet("/dispatches/paged", (ProductionService service, CancellationToken ct, string? search, int page = 1, int pageSize = 10) =>
+            service.PageDispatchNotesAsync(search, page, pageSize, ct));
         admin.MapGet("/dispatches/{id:guid}", (Guid id, ProductionService service, CancellationToken ct) => service.DispatchNoteDetailAsync(id, ct));
+        admin.MapGet("/dispatches/{id:guid}/replacements", async (Guid id, HttpContext c, ProductionService service, CancellationToken ct) =>
+            await service.ReplacementOverviewAsync(id, await Token(c), ct));
         admin.MapGet("/dispatches/{id:guid}/print", async (Guid id, ProductionService service, CancellationToken ct) =>
             Results.Content(FactoryLabels.DispatchNote(await service.DispatchNoteDetailAsync(id, ct)), "text/html; charset=utf-8"));
         // Whole-batch QR sheet (batch + pallets, optionally cartons). Admin UI only; not part of the FSCM integration API.
         admin.MapGet("/batches/{id:guid}/labels", async (Guid id, ProductionService service, CancellationToken ct, bool cartons = false) =>
-            Results.Content(FactoryLabels.Batch(await service.BatchLabelsAsync(id, cartons, ct)), "text/html; charset=utf-8"));
+            Results.Content(FactoryLabels.Batch(await service.BatchLabelsAsync(id, cartons, ct)), "text/html; charset=utf-8")).WithMetadata(offline);
         admin.MapGet("/pallets/{code}/manifest", (string code, ProductionService service, CancellationToken ct) => service.ManifestAsync(code, ct));
-        admin.MapGet("/pallets/{code}/labels", async (string code, ProductionService service, CancellationToken ct) => Results.Content(FactoryLabels.Pallet(await service.ManifestAsync(code, ct)), "text/html; charset=utf-8"));
-        admin.MapGet("/cartons/{code}/unit-labels", async (string code, ProductionService service, CancellationToken ct) => Results.Content(FactoryLabels.Units(await service.TraceAsync(code, ct)), "text/html; charset=utf-8"));
+        admin.MapGet("/pallets/{code}/labels", async (string code, ProductionService service, CancellationToken ct) => Results.Content(FactoryLabels.Pallet(await service.ManifestAsync(code, ct)), "text/html; charset=utf-8")).WithMetadata(offline);
+        admin.MapGet("/cartons/{code}/unit-labels", async (string code, ProductionService service, CancellationToken ct) => Results.Content(FactoryLabels.Units(await service.TraceAsync(code, ct)), "text/html; charset=utf-8")).WithMetadata(offline);
         admin.MapGet("/trace", (string code, ProductionService service, CancellationToken ct) => service.TraceAsync(code, ct));
         var integration = app.MapGroup("/api/integration").AddEndpointFilter(async (context, next) => {
             var secret = context.HttpContext.RequestServices.GetRequiredService<IConfiguration>()["Integration:ApiKey"];
@@ -140,6 +154,8 @@ public sealed class Program
             return await next(context);
         });
         integration.MapGet("/pallets/{code}/manifest", (string code, ProductionService service, CancellationToken ct) => service.ManifestAsync(code, ct));
+        integration.MapGet("/receipts/{id:guid}/replacement-dispatches", (Guid id, ProductionService service, CancellationToken ct) =>
+            service.ReplacementDispatchesAsync(id, ct));
         integration.MapGet("/dispatches", ([Microsoft.AspNetCore.Mvc.FromQuery] Guid[] warehouseIds,
             ProductionService service, CancellationToken ct) => service.DispatchedAsync(warehouseIds, ct));
         integration.MapGet("/pallets/dispatch-info", ([Microsoft.AspNetCore.Mvc.FromQuery] Guid[] palletIds,
@@ -154,7 +170,7 @@ public sealed class Program
             context.Response.Headers.CacheControl = "no-cache";
             return Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html");
         }
-        app.MapGet("/production", AppShell);
+        app.MapGet("/production", AppShell).WithMetadata(offline);
         app.MapGet("/issuance", AppShell);
         app.MapGet("/traceability", AppShell);
         app.MapGet("/master-data", AppShell);

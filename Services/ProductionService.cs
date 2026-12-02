@@ -11,7 +11,7 @@ using Npgsql;
 
 namespace Fscm.Traceability.Services;
 
-public sealed partial class ProductionService(FactoryDbContext source, IFscmGateway fscm, TimeProvider clock)
+public sealed partial class ProductionService(FactoryDbContext source, IFscmGateway fscm, TimeProvider clock, FactorySkuMasterService skuMaster)
 {
     public static string BatchCode(string factory, DateOnly date, string line, int sequence) => $"BID-{factory}-{date:yyyyMMdd}-{line}-{sequence:D4}";
     public static string DispatchNoteCode(string factory, DateOnly date, int sequence) => $"PXN-{factory}-{date:yyyyMMdd}-{sequence:D4}";
@@ -22,8 +22,8 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
     {
         if (!Regex.IsMatch(data.FactoryCode ?? "", "^[A-Z0-9]{1,12}$") || !new[] { "A", "B", "C", "D" }.Contains(data.ProductionLine))
             throw FactoryException.Validation("Mã nhà máy gồm 1–12 chữ in hoa/số; line là A, B, C hoặc D.");
-        if (data.ProductionDate > today || data.ExpirationDate <= data.ProductionDate || data.ExpirationDate < today)
-            throw FactoryException.Validation("NSX không ở tương lai; HSD phải sau NSX và chưa hết hạn.");
+        if (data.ProductionDate == default || data.ProductionDate > today)
+            throw FactoryException.Validation("Nhập ngày sản xuất hợp lệ, không ở tương lai.");
         if (data.PalletCount is < 1 or > 100 || data.CartonsPerPallet is < 1 or > 100 || data.UnitsPerCarton is < 1 or > 1000 ||
             (long)data.PalletCount * data.CartonsPerPallet > 9999 || (long)data.PalletCount * data.CartonsPerPallet * data.UnitsPerCarton > 50000)
             throw FactoryException.Validation("Mô phỏng tối đa 100 pallet, 100 carton/pallet và 50.000 sản phẩm/lô; tối đa 9.999 carton/lô.");
@@ -210,9 +210,10 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
         }, ct);
     }
 
-    public async Task<Guid> SimulateAsync(SimulateProductionRequest data, string key, Guid actor, string accessToken, CancellationToken ct)
+    public async Task<Guid> SimulateAsync(SimulateProductionRequest data, string key, Guid actor, string accessToken, CancellationToken ct, bool offline = false)
     {
-        Validate(data, VietnamDate(clock.GetUtcNow()));
+        var today = VietnamDate(clock.GetUtcNow());
+        Validate(data, today);
         if (string.IsNullOrWhiteSpace(key) || key.Length > 100) throw FactoryException.Validation("Idempotency-Key cần 1–100 ký tự.");
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { actor, data }))));
         return await Atomic(async () => {
@@ -222,8 +223,27 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
                 if (previous.RequestHash != hash) throw FactoryException.Conflict("Khóa thao tác đã dùng cho nội dung khác.");
                 return previous.Id;
             }
-            var product = await fscm.ProductAsync(data.ProductId, accessToken, ct);
+            var (product, offlineSyncedAt) = await skuMaster.ProductForProductionAsync(data.ProductId, accessToken, offline, ct);
             if (product.Status != "Published") throw FactoryException.Validation("Chọn SKU đang phát hành.");
+            if (product.ShelfLifeHours <= 0)
+                throw new FactoryException(400, $"SKU {product.Sku} chưa có thời hạn sử dụng chuẩn trong FSCM.")
+                { CurrentShelfLifeHours = product.ShelfLifeHours };
+            if (product.ShelfLifeHours % 24 != 0)
+                throw new FactoryException(400, $"SKU {product.Sku} cần giờ sản xuất để tính HSD. Form hiện lưu ngày sản xuất.")
+                { CurrentShelfLifeHours = product.ShelfLifeHours };
+            var shelfLifeDays = product.ShelfLifeHours / 24;
+            if (shelfLifeDays > DateOnly.MaxValue.DayNumber - data.ProductionDate.DayNumber)
+                throw new FactoryException(400, $"Thời hạn sử dụng chuẩn của SKU {product.Sku} vượt phạm vi ngày hợp lệ.")
+                { CurrentShelfLifeHours = product.ShelfLifeHours };
+            var expirationDate = data.ProductionDate.AddDays(shelfLifeDays);
+            if (expirationDate < today)
+                throw new FactoryException(400, "Lô đã hết hạn theo ngày sản xuất và thời hạn chuẩn mới nhất của SKU.")
+                { CurrentShelfLifeHours = product.ShelfLifeHours };
+            if (data.ExpirationDate != expirationDate)
+                throw new FactoryException(409, $"HSD theo dữ liệu FSCM là {expirationDate:dd/MM/yyyy}. Kiểm tra HSD và bấm tạo lô lại.")
+                {
+                    CurrentShelfLifeHours = product.ShelfLifeHours
+                };
             if (await source.Set<FactoryLineSkuRule>().AnyAsync(x => x.ProductionLine == data.ProductionLine, ct) &&
                 !await source.Set<FactoryLineSkuRule>().AnyAsync(x => x.ProductionLine == data.ProductionLine && x.ProductId == data.ProductId, ct))
                 throw FactoryException.Validation($"SKU {product.Sku} không thuộc danh sách được phép sản xuất trên Line {data.ProductionLine}.");
@@ -237,7 +257,8 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             if (sequence > 9999) throw FactoryException.Conflict("Đã hết dải 4 số cho ngày sản xuất này.");
             var batch = new FactoryProductionBatch { Id = Guid.NewGuid(), Code = BatchCode(data.FactoryCode, data.ProductionDate, data.ProductionLine, sequence),
                 FactoryCode = data.FactoryCode, ProductionLine = data.ProductionLine, DailySequence = sequence, ProductId = product.Id, Sku = product.Sku, ProductName = product.Name,
-                ProductionDate = data.ProductionDate, ExpirationDate = data.ExpirationDate, UnitsPerCarton = data.UnitsPerCarton,
+                ProductionDate = data.ProductionDate, ExpirationDate = expirationDate, UnitsPerCarton = data.UnitsPerCarton,
+                ShelfLifeHoursUsed = product.ShelfLifeHours, SkuMasterUpdatedAt = product.UpdatedAt, OfflineSkuSyncedAt = offlineSyncedAt,
                 OperationKey = key, RequestHash = hash, CreatedByUserId = actor, CreatedAt = clock.GetUtcNow() };
             source.Add(batch);
             var identity = batch.Code[4..];
@@ -332,6 +353,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             totalUnits += cCount * b.UnitsPerCarton;
         }
 
+        var replacement = await ValidateReplacementAsync(request, batches.Values, totalCartons, accessToken, ct);
         var factoryCode = batches.Values.First().FactoryCode;
         var today = VietnamDate(clock.GetUtcNow());
 
@@ -354,6 +376,9 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
 
         var dispatchNote = new FactoryDispatchNote
         {
+            OriginalDispatchId = replacement?.OriginalDispatchId,
+            OriginalPalletId = replacement?.OriginalPalletId,
+            OriginalReceiptId = replacement?.OriginalReceiptId,
             Id = Guid.NewGuid(),
             Code = noteCode,
             FactoryCode = factoryCode,
@@ -407,9 +432,39 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
     {
         var notes = await source.Set<FactoryDispatchNote>().AsNoTracking()
             .OrderByDescending(x => x.DispatchedAt)
+            .ThenByDescending(x => x.Code)
             .Take(100)
             .ToArrayAsync(ct);
 
+        return await SummarizeDispatchNotesAsync(notes, ct);
+    }
+
+    public async Task<FactoryDispatchNotePage> PageDispatchNotesAsync(string? search, int page, int pageSize, CancellationToken ct)
+    {
+        search = search?.Trim();
+        if (page < 1 || pageSize is < 1 or > 100 || search?.Length > 200)
+            throw FactoryException.Validation("Số trang, số dòng hoặc từ khóa tìm kiếm không hợp lệ.");
+
+        var query = source.Set<FactoryDispatchNote>().AsNoTracking();
+        if (!string.IsNullOrEmpty(search))
+        {
+            const string escape = "\\";
+            var pattern = "%" + search.Replace(escape, escape + escape).Replace("%", escape + "%").Replace("_", escape + "_") + "%";
+            query = query.Where(note => EF.Functions.ILike(note.Code, pattern, escape)
+                || EF.Functions.ILike(note.DestinationWarehouseName, pattern, escape)
+                || EF.Functions.ILike(note.VehicleNumber ?? "", pattern, escape)
+                || EF.Functions.ILike(note.DriverName ?? "", pattern, escape));
+        }
+
+        var total = await query.CountAsync(ct);
+        page = Math.Min(page, Math.Max(1, (int)Math.Ceiling((double)total / pageSize)));
+        var notes = await query.OrderByDescending(x => x.DispatchedAt).ThenByDescending(x => x.Code)
+            .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(ct);
+        return new(await SummarizeDispatchNotesAsync(notes, ct), page, pageSize, total);
+    }
+
+    private async Task<FactoryDispatchNoteSummary[]> SummarizeDispatchNotesAsync(FactoryDispatchNote[] notes, CancellationToken ct)
+    {
         if (notes.Length == 0) return [];
         var noteIds = notes.Select(n => n.Id).ToArray();
 
@@ -567,6 +622,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
         from note in notes.DefaultIfEmpty()
         where pallet.Status == "Dispatched" && pallet.DestinationWarehouseId.HasValue
             && warehouseIds.Contains(pallet.DestinationWarehouseId.Value)
+            && (note == null || note.OriginalReceiptId == null)
         orderby pallet.DispatchedAt, pallet.Code
         select new DispatchedPallet(pallet.Id, pallet.Code, pallet.DestinationWarehouseId!.Value,
             pallet.DispatchedAt, batch.Code, batch.Sku, batch.ProductName,
@@ -596,7 +652,11 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
         var pallet = await source.Set<FactoryPallet>().AsNoTracking().SingleOrDefaultAsync(x => x.Code == code, ct)
             ?? throw FactoryException.NotFound("Không tìm thấy pallet trong traceability nhà máy.");
         var batch = await source.Set<FactoryProductionBatch>().AsNoTracking().SingleAsync(x => x.Id == pallet.ProductionBatchId, ct);
-        return new(pallet, batch, batch.Sku, batch.ProductName, await source.Set<FactoryCarton>().AsNoTracking().Where(x => x.PalletId == pallet.Id).OrderBy(x => x.Sequence).ToArrayAsync(ct));
+        var replacement = await source.Set<FactoryDispatchNote>().Where(x => x.Id == pallet.DispatchNoteId && x.OriginalReceiptId != null)
+            .Select(x => new FactoryReplacementSource(x.OriginalDispatchId!.Value, x.OriginalPalletId!.Value, x.OriginalReceiptId!.Value, x.Code))
+            .SingleOrDefaultAsync(ct);
+        return new(pallet, batch, batch.Sku, batch.ProductName,
+            await source.Set<FactoryCarton>().AsNoTracking().Where(x => x.PalletId == pallet.Id).OrderBy(x => x.Sequence).ToArrayAsync(ct), replacement);
     }
 
     public async Task<SourceTrace> TraceAsync(string code, CancellationToken ct)

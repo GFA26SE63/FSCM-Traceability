@@ -14,6 +14,10 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
     private sealed class UtcConverter() : ValueConverter<DateTimeOffset, DateTimeOffset>(x => x.ToUniversalTime(), x => x);
     protected override void OnModelCreating(ModelBuilder model)
     {
+        var skuMaster = model.Entity<FactorySkuMasterSnapshot>();
+        skuMaster.ToTable("FACTORY_SKU_MASTER_SNAPSHOT");
+        skuMaster.Property(x => x.Id).ValueGeneratedNever();
+        skuMaster.Property(x => x.ProductsJson).HasColumnType("jsonb");
         var b = model.Entity<FactoryProductionBatch>();
         b.ToTable("FACTORY_PRODUCTION_BATCH", t => {
             t.HasCheckConstraint("CK_FACTORY_BATCH_Dates", "\"ProductionDate\" < \"ExpirationDate\"");
@@ -45,6 +49,9 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         d.HasKey(x => x.Id);
         d.Property(x => x.Code).HasMaxLength(80);
         d.HasIndex(x => x.Code).IsUnique();
+        d.HasIndex(x => x.OriginalReceiptId);
+        d.HasIndex(x => x.OriginalPalletId);
+        d.HasOne<FactoryDispatchNote>().WithMany().HasForeignKey(x => x.OriginalDispatchId).OnDelete(DeleteBehavior.Restrict);
         d.Property(x => x.FactoryCode).HasMaxLength(12);
         d.Property(x => x.DestinationWarehouseName).HasMaxLength(200);
         d.Property(x => x.VehicleNumber).HasMaxLength(50);

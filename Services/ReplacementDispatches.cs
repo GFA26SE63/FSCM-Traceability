@@ -1,0 +1,86 @@
+using System.Text.Json;
+using Fscm.Traceability.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace Fscm.Traceability.Services;
+
+public sealed partial class ProductionService
+{
+    public async Task<FactoryReplacementDispatch[]> ReplacementDispatchesAsync(Guid receiptId, CancellationToken ct)
+    {
+        var notes = await source.Set<FactoryDispatchNote>().AsNoTracking().Where(x => x.OriginalReceiptId == receiptId)
+            .OrderBy(x => x.DispatchedAt).ThenBy(x => x.Code).ToArrayAsync(ct);
+        return notes.Select(ToReplacementDispatch).ToArray();
+    }
+
+    public async Task<FactoryReplacementOverview> ReplacementOverviewAsync(Guid dispatchId, string token, CancellationToken ct)
+    {
+        var note = await source.Set<FactoryDispatchNote>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == dispatchId, ct)
+            ?? throw FactoryException.NotFound("Không tìm thấy phiếu xuất xưởng.");
+        if (note.OriginalDispatchId is Guid originalId)
+            note = await source.Set<FactoryDispatchNote>().AsNoTracking().SingleAsync(x => x.Id == originalId, ct);
+        var pallets = await source.Set<FactoryPallet>().AsNoTracking()
+            .Where(x => x.DispatchNoteId == note.Id && x.ReceiptDocumentId != null && x.ReceiptInspectionJson != null)
+            .OrderBy(x => x.Code).ToArrayAsync(ct);
+        var shortages = pallets.Select(pallet => (Pallet: pallet, Missing: CountMissing(pallet))).Where(x => x.Missing > 0);
+        var progress = new List<FactoryReplacementProgress>();
+        foreach (var receipt in shortages.GroupBy(x => x.Pallet.ReceiptDocumentId!.Value))
+        {
+            var reports = await fscm.ReceiptShortagesAsync(receipt.Key, token, ct);
+            var dispatches = await ReplacementDispatchesAsync(receipt.Key, ct);
+            foreach (var (pallet, initial) in receipt)
+            {
+                var report = reports.SingleOrDefault(x => x.PalletCode == pallet.Code);
+                if (report is not null)
+                    progress.Add(Progress(pallet, report, initial, dispatches.Where(x => x.OriginalPalletId == pallet.Id).ToArray()));
+            }
+        }
+        return new(note.Id, note.Code, progress.ToArray());
+    }
+
+    private async Task<(Guid OriginalDispatchId, Guid OriginalPalletId, Guid OriginalReceiptId)?> ValidateReplacementAsync(CreateDispatchNoteRequest request,
+        IEnumerable<FactoryProductionBatch> batches, int cartons, string token, CancellationToken ct)
+    {
+        if (request.OriginalDispatchId is null && request.OriginalPalletId is null) return null;
+        if (request.OriginalDispatchId is not Guid dispatchId || request.OriginalPalletId is not Guid palletId)
+            throw FactoryException.Validation("Chọn phiếu xuất gốc và pallet gốc bị thiếu.");
+        var pallet = await source.Set<FactoryPallet>().AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == palletId && x.DispatchNoteId == dispatchId, ct);
+        if (pallet?.ReceiptDocumentId is not Guid receiptId || pallet.DestinationWarehouseId != request.DestinationWarehouseId || CountMissing(pallet) == 0)
+            throw FactoryException.Conflict("Pallet gốc chưa có xác nhận thiếu từ kho nhận.");
+        if (await source.Set<FactoryDispatchNote>().AnyAsync(x => x.Id == dispatchId && x.OriginalDispatchId != null, ct))
+            throw FactoryException.Conflict("Hãy lập xuất bù từ phiếu xuất gốc.");
+        var batch = await source.Set<FactoryProductionBatch>().AsNoTracking().SingleAsync(x => x.Id == pallet.ProductionBatchId, ct);
+        var today = VietnamDate(clock.GetUtcNow());
+        if (batches.Any(x => x.ProductId != batch.ProductId || x.FactoryCode != batch.FactoryCode ||
+                            x.UnitsPerCarton != batch.UnitsPerCarton || x.ProductionDate > today || x.ExpirationDate < today))
+            throw FactoryException.Conflict("Pallet bù phải cùng nhà máy, sản phẩm, quy cách thùng và còn hạn.");
+
+        var report = (await fscm.ReceiptShortagesAsync(receiptId, token, ct)).SingleOrDefault(x => x.PalletCode == pallet.Code);
+        if (report?.ReceiptStatus != "Posted")
+            throw FactoryException.Conflict("Kho cần ghi sổ phiếu nhập gốc trước khi xuất bù.");
+        var dispatches = (await ReplacementDispatchesAsync(receiptId, ct)).Where(x => x.OriginalPalletId == pallet.Id).ToArray();
+        var progress = Progress(pallet, report, CountMissing(pallet), dispatches);
+        if (cartons == 0 || cartons > progress.AvailableToDispatch)
+            throw FactoryException.Conflict($"Pallet gốc chỉ còn {progress.AvailableToDispatch} thùng có thể xuất bù sau khi tính hàng đang giao.");
+        return (dispatchId, palletId, receiptId);
+    }
+
+    private static int CountMissing(FactoryPallet pallet) => ReceiptInspection.Read(pallet.ReceiptInspectionJson ?? "[]")
+        .Count(x => x.Disposition == "Missing");
+
+    private static FactoryReplacementDispatch ToReplacementDispatch(FactoryDispatchNote note) =>
+        new(note.Id, note.Code, note.OriginalPalletId!.Value, note.CartonCount, JsonSerializer.Deserialize<string[]>(note.PalletCodesJson)!);
+
+    private static FactoryReplacementProgress Progress(FactoryPallet pallet, WarehouseShortage report, int initial,
+        FactoryReplacementDispatch[] dispatches)
+    {
+        var dispatched = dispatches.Sum(x => x.CartonCount);
+        var replacementPalletCodes = dispatches.SelectMany(x => x.PalletCodes).ToHashSet();
+        var receivedFromDispatches = report.Supplements.Where(x => replacementPalletCodes.Contains(x.PalletCode)).Sum(x => x.ReceivedCodes.Length);
+        var outstanding = report.MissingCartonCodes.Length;
+        var available = report.ReceiptStatus == "Posted" ? Math.Max(0, outstanding - (dispatched - receivedFromDispatches)) : 0;
+        return new(pallet.Id, pallet.Code, pallet.ReceiptDocumentId!.Value, report.ReceiptCode, initial, dispatched,
+            initial - outstanding, outstanding, available, dispatches, report.Supplements);
+    }
+}
