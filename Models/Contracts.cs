@@ -30,7 +30,7 @@ public sealed record SourceTrace(FactoryProductionBatch Batch, string Sku, Facto
 public sealed record ReceiptAcknowledgement(Guid PalletId, Guid ReceiptDocumentId, Guid WarehouseId, DateTimeOffset ReceivedAt, string? ReceiptInspectionJson = null);
 public sealed record FscmUser(Guid Id, string Email, string FullName, string Role);
 public sealed record FscmSession(string AccessToken, DateTimeOffset AccessTokenExpiresAt, string RefreshToken, DateTimeOffset RefreshTokenExpiresAt, FscmUser User);
-public sealed record FscmProduct(Guid Id, string Sku, string Name, string Status);
+public sealed record FscmProduct(Guid Id, string Sku, string Name, string Status, int ShelfLifeHours = 0, DateTimeOffset? UpdatedAt = null);
 public sealed record FscmWarehouse(Guid Id, string Code, string Name, bool IsActive);
 public sealed record ProductPage(FscmProduct[] Items, int TotalCount, int Page, int PageSize);
 public sealed record LoginRequest(string Identifier, string Password);
@@ -126,6 +126,10 @@ public sealed record FactoryDispatchNoteDetail(
 public sealed class FactoryException(int status, string message) : Exception(message)
 {
     public int Status { get; } = status;
+    public int? CurrentShelfLifeHours { get; init; }
+    public bool IsFscmUnavailable { get; init; }
+    public static FactoryException FscmUnavailable() =>
+        new(503, "Chưa kết nối được FSCM. Thử lại khi kết nối được khôi phục.") { IsFscmUnavailable = true };
     public static FactoryException Validation(string message) => new(400, message);
     public static FactoryException NotFound(string message) => new(404, message);
     public static FactoryException Conflict(string message) => new(409, message);

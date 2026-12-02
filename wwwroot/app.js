@@ -47,7 +47,13 @@ async function api(path, method = 'GET', body, key) {
     if ($('session')) $('session').replaceChildren();
     throw new Error('Vui lòng đăng nhập bằng tài khoản Admin FSCM.');
   }
-  if (!response.ok) { let message = 'Yêu cầu thất bại (' + response.status + ').'; try { const data = await response.json(); message = data.message || data.detail || message; } catch {} throw new Error(message); }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    const error = new Error(data?.message || data?.detail || 'Yêu cầu thất bại (' + response.status + ').');
+    error.status = response.status;
+    error.currentShelfLifeHours = data?.currentShelfLifeHours;
+    throw error;
+  }
   return response.status === 204 ? null : response.json();
 }
 async function run(action) { if (busy) return; busy = true; document.body.classList.add('busy'); notice('Đang xử lý…'); try { await action(); if ($('notice') && $('notice').textContent === 'Đang xử lý…') notice(''); } catch (e) { notice(e.message, true); } finally { busy = false; document.body.classList.remove('busy'); } }
@@ -433,6 +439,8 @@ function renderBatch() {
   info.append(detail('SKU / sản phẩm', view.sku + ' · ' + view.productName), detail('Nhà máy / line', view.batch.factoryCode + ' · ' + view.batch.productionLine),
     detail('NSX / HSD', date(view.batch.productionDate) + ' / ' + date(view.batch.expirationDate)),
     detail('Tổng mã đã cấp', `${view.pallets.length} pallet · ${view.cartonCount} carton · ${view.unitCount} sản phẩm`), detail('Đóng gói', view.batch.unitsPerCarton + ' sản phẩm/carton'));
+  if (view.batch.offlineSkuSyncedAt)
+    info.append(detail('Danh mục SKU dùng khi tạo lô', 'Bản đồng bộ lúc ' + datetime(view.batch.offlineSkuSyncedAt)));
   const labels = el('div', null, 'row-actions label-actions');
   labels.append(link('In QR lô (batch + pallet)', batchLabelUrl(view.batch.id)), link('In QR đầy đủ (kèm carton)', batchLabelUrl(view.batch.id, true)));
   section.replaceChildren(info, labels);
@@ -712,10 +720,10 @@ function applyPackagingSpecForSelectedSku() {
   const unitsInput = $('units-per-carton');
   if (cartonsInput) cartonsInput.value = spec?.cartonsPerPallet ?? '';
   if (unitsInput) unitsInput.value = spec?.unitsPerCarton ?? '';
-  if ($('btn-simulate-production')) $('btn-simulate-production').disabled = !spec;
   if ($('packaging-spec-hint')) $('packaging-spec-hint').textContent = spec
     ? `Theo quy chuẩn SKU: ${spec.cartonsPerPallet} carton/pallet · ${spec.unitsPerCarton} sản phẩm/carton`
     : 'Chọn SKU đã có quy chuẩn đóng gói trong Master Data.';
+  updateProductionExpiry();
   total();
 }
 
@@ -790,7 +798,10 @@ async function reloadStandards() {
 async function loadCatalog() {
   const [products, whs, std] = await Promise.all([
     api('/api/catalog/products'),
-    api('/api/catalog/warehouses'),
+    api('/api/catalog/warehouses').catch(error => {
+      if (error.status === 503) return [];
+      throw error;
+    }),
     api('/api/standards').catch(() => ({ packagingSpecs: [], lineRules: [] }))
   ]);
   catalogProducts = products;
@@ -806,6 +817,23 @@ async function loadCatalog() {
   }
 }
 
+function updateProductionExpiry() {
+  const input = $('production-expiry');
+  if (!input) return;
+  const product = catalogProducts.find(p => p.id === $('products')?.value);
+  const dateValue = $('production-date').value;
+  const shelfLifeDays = product?.shelfLifeHours / 24;
+  const hasDateOnlyShelfLife = Number.isInteger(shelfLifeDays) && shelfLifeDays > 0;
+  const expiry = new Date(dateValue + 'T00:00:00Z');
+  if (hasDateOnlyShelfLife) expiry.setUTCDate(expiry.getUTCDate() + shelfLifeDays);
+  input.value = hasDateOnlyShelfLife && !Number.isNaN(expiry.getTime()) && expiry.getUTCFullYear() <= 9999
+    ? expiry.toISOString().slice(0, 10) : '';
+  $('production-expiry-hint').textContent = product && !hasDateOnlyShelfLife
+    ? (product.shelfLifeHours > 0 ? 'SKU này cần giờ sản xuất để tính HSD.' : 'SKU chưa có thời hạn sử dụng chuẩn trong FSCM.')
+    : 'Tự tính theo thời hạn chuẩn của SKU trong FSCM.';
+  $('btn-simulate-production').disabled = !input.value;
+}
+
 function total() {
   if (!$('production-form') || !$('production-total')) return;
   if (!$('products')?.value) {
@@ -817,7 +845,10 @@ function total() {
   $('production-total').textContent = `${cartons} carton · ${cartons * Number(data.get('unitsPerCarton'))} sản phẩm (tối đa 50.000/lô)`;
 }
 if ($('production-date')) $('production-date').value = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
-if ($('production-form')) { $('production-form').oninput = total; renderSkuOptionsForLine(); }
+if ($('production-form')) {
+  $('production-form').oninput = () => { updateProductionExpiry(); total(); };
+  renderSkuOptionsForLine();
+}
 if ($('production-line')) $('production-line').onchange = () => { renderSkuOptionsForLine(); };
 if ($('btn-pick-production-sku')) $('btn-pick-production-sku').onclick = () => openSkuPicker('production');
 if ($('btn-pick-spec-sku')) $('btn-pick-spec-sku').onclick = () => openSkuPicker('spec');
@@ -876,16 +907,30 @@ if ($('production-form')) $('production-form').onsubmit = e => {
   e.preventDefault();
   const productId = $('products')?.value;
   const line = $('production-line')?.value || 'A';
-  if (!getAllowedSkusForLine(line).some(p => p.id === productId)) {
+  const product = getAllowedSkusForLine(line).find(p => p.id === productId);
+  if (!product) {
     notice('Vui lòng chọn SKU được phép trên Line và đã có quy chuẩn đóng gói.', true);
     return;
   }
-  run(async () => {
+  if (!$('production-expiry').value) {
+    notice('Không xác định được HSD. Kiểm tra ngày sản xuất và thời hạn chuẩn của SKU.', true);
+    return;
+  }
+  return run(async () => {
     const data = Object.fromEntries(new FormData(e.target));
     ['palletCount', 'cartonsPerPallet', 'unitsPerCarton'].forEach(k => data[k] = Number(data[k]));
     const fingerprint = JSON.stringify(data);
     if (operation?.fingerprint !== fingerprint) operation = { fingerprint, key: crypto.randomUUID() };
-    const result = await api('/api/batches/simulate', 'POST', data, operation.key);
+    let result;
+    try {
+      result = await api('/api/batches/simulate', 'POST', data, operation.key);
+    } catch (error) {
+      if (Number.isInteger(error.currentShelfLifeHours)) {
+        product.shelfLifeHours = error.currentShelfLifeHours;
+        updateProductionExpiry();
+      }
+      throw error;
+    }
     operation = null;
     await refresh();
     await openBatch(result.id);

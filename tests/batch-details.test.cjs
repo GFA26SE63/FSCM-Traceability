@@ -400,6 +400,76 @@ test('dispatch book pages through results and resets the page when search change
   assert.match(app.nodes['dispatch-notes-table'].textContent, /Không tìm thấy phiếu xuất phù hợp/);
 });
 
+test('production recalculates a read-only expiry when the SKU or production date changes', async () => {
+  const app = await setup();
+  app.run(`catalogProducts = [
+    {id:'sku-a', sku:'A', name:'A', status:'Published', shelfLifeHours:720},
+    {id:'sku-b', sku:'B', name:'B', status:'Published', shelfLifeHours:48},
+    {id:'sku-c', sku:'C', name:'C', status:'Published', shelfLifeHours:36}
+  ];
+  standards = {packagingSpecs:['sku-a','sku-b','sku-c'].map(productId => ({productId, cartonsPerPallet:1, unitsPerCarton:1})),lineRules:[]};`);
+  app.nodes['production-date'].value = '2026-12-01';
+  app.run("setProductionSku('sku-a')");
+  assert.equal(app.nodes['production-expiry'].value, '2026-12-31');
+  app.nodes['production-date'].value = '2026-12-03';
+  app.nodes['production-form'].oninput();
+  assert.equal(app.nodes['production-expiry'].value, '2027-01-02');
+  app.run("setProductionSku('sku-b')");
+  assert.equal(app.nodes['production-expiry'].value, '2026-12-05');
+  app.run("setProductionSku('sku-c')");
+  assert.equal(app.nodes['production-expiry'].value, '');
+  assert.equal(app.nodes['btn-simulate-production'].disabled, true);
+  const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
+  assert.match(html, /id="production-expiry"[^>]*readonly/);
+});
+
+test('factory can load SKU and packaging for production while FSCM warehouses are unavailable', async () => {
+  const app = await setup();
+  app.run(`api = async path => {
+    if (path === '/api/catalog/warehouses') throw Object.assign(new Error('FSCM unavailable'), {status:503});
+    if (path === '/api/catalog/products') return [{id:'offline-sku', sku:'A', name:'A', status:'Published', shelfLifeHours:720}];
+    if (path === '/api/standards') return {packagingSpecs:[{productId:'offline-sku', cartonsPerPallet:1, unitsPerCarton:1}], lineRules:[]};
+  };`);
+  await app.run('loadCatalog()');
+  app.nodes['production-date'].value = '2026-12-01';
+  app.run("setProductionSku('offline-sku')");
+  assert.equal(app.nodes['production-expiry'].value, '2026-12-31');
+  assert.equal(app.nodes['btn-simulate-production'].disabled, false);
+  assert.equal(app.run('warehouses.length'), 0);
+});
+
+test('production shows the latest expiry and requires another submit after a shelf-life change', async () => {
+  const app = await setup();
+  const formData = () => ({
+    productionDate: app.nodes['production-date'].value,
+    expirationDate: app.nodes['production-expiry'].value,
+    palletCount: '1', cartonsPerPallet: '1', unitsPerCarton: '1',
+  });
+  app.context.FormData = class {
+    get(name) { return formData()[name]; }
+    [Symbol.iterator]() { return Object.entries(formData())[Symbol.iterator](); }
+  };
+  app.nodes['production-date'].value = '2026-12-01';
+  app.run(`catalogProducts = [{id:'sku-a', sku:'A', name:'A', status:'Published', shelfLifeHours:720}];
+    standards = {packagingSpecs:[{productId:'sku-a', cartonsPerPallet:1, unitsPerCarton:1}], lineRules:[]};
+    setProductionSku('sku-a');
+    globalThis.submissions = [];
+    api = async (url, method, data) => {
+      submissions.push(data.expirationDate);
+      if (submissions.length === 1) throw Object.assign(new Error('Kiểm tra HSD và bấm tạo lô lại.'), {currentShelfLifeHours:1440});
+      return {id:'new-batch'};
+    };
+    refresh = async () => {};
+    openBatch = async () => {};`);
+  const submit = () => app.nodes['production-form'].onsubmit({ preventDefault() {} });
+  await submit();
+  assert.equal(app.nodes['production-expiry'].value, '2027-01-30');
+  assert.match(app.nodes.notice.textContent, /bấm tạo lô lại/);
+  assert.deepEqual(Array.from(app.run('submissions')), ['2026-12-31']);
+  await submit();
+  assert.deepEqual(Array.from(app.run('submissions')), ['2026-12-31', '2027-01-30']);
+});
+
 test('dispatch-note page also requires vehicle and driver before the confirm popup', async () => {
   const app = await setup('', '/issuance');
   app.run(`readyPallets = [{ palletId: 'p-1', palletCode: 'PID-1', batchId: 'b', batchCode: 'BID', sku: 'SKU001', productName: 'Sữa', productionLine: 'A', productionDate: '2026-11-21', expirationDate: '2026-12-05', cartonCount: 10, unitCount: 120 }];
@@ -421,7 +491,7 @@ test('production requires a published SKU with a packaging spec and permission o
   const app = await setup('', '/production');
   app.run(`
     catalogProducts = [
-      { id: 'sku-1', sku: 'SKU001', name: 'Nước suối 500ml', status: 'Published' },
+      { id: 'sku-1', sku: 'SKU001', name: 'Nước suối 500ml', status: 'Published', shelfLifeHours: 720 },
       { id: 'sku-2', sku: 'SKU002', name: 'Trà xanh 330ml', status: 'Published' },
       { id: 'sku-3', sku: 'SKU003', name: 'Nước cam', status: 'Published' },
       { id: 'sku-4', sku: 'SKU004', name: 'Sữa', status: 'Draft' }
