@@ -53,13 +53,28 @@ stages:
                 - checkout: self
                 - download: current
                   artifact: traceability
+                - task: UseDotNet@2
+                  inputs:
+                    packageType: sdk
+                    version: 10.x
                 - task: AzureCLI@2
+                  displayName: Apply pending migrations to Traceability test before deploy
                   inputs:
                     azureSubscription: $(azureServiceConnection)
                     scriptType: bash
                     scriptLocation: inlineScript
                     inlineScript: |
+                      set -euo pipefail
                       bash scripts/Verify-AzureTestTarget.sh
+                      bash scripts/Migrate-AzureDatabase.sh "$(Pipeline.Workspace)/traceability/fscm-traceability.zip"
+                - task: AzureCLI@2
+                  displayName: Deploy Traceability test package
+                  condition: succeeded()
+                  inputs:
+                    azureSubscription: $(azureServiceConnection)
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
                       az webapp deploy --resource-group "$(azureResourceGroup)" --name "fscm-traceability" --src-path "$(Pipeline.Workspace)/traceability/fscm-traceability.zip" --type zip --clean true --restart true
 
   - stage: DeployProduction
@@ -74,9 +89,25 @@ stages:
           runOnce:
             deploy:
               steps:
+                - checkout: self
                 - download: current
                   artifact: traceability
+                - task: UseDotNet@2
+                  inputs:
+                    packageType: sdk
+                    version: 10.x
                 - task: AzureCLI@2
+                  displayName: Apply pending migrations to Traceability production before deploy
+                  inputs:
+                    azureSubscription: $(azureServiceConnection)
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      bash scripts/Migrate-AzureDatabase.sh "$(Pipeline.Workspace)/traceability/fscm-traceability.zip"
+                - task: AzureCLI@2
+                  displayName: Deploy Traceability production package
+                  condition: succeeded()
                   inputs:
                     azureSubscription: $(azureServiceConnection)
                     scriptType: bash
