@@ -468,7 +468,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
         return await SummarizeDispatchNotesAsync(notes, ct);
     }
 
-    public async Task<FactoryDispatchNotePage> PageDispatchNotesAsync(string? search, int page, int pageSize, CancellationToken ct)
+    public async Task<FactoryDispatchNotePage> PageDispatchNotesAsync(string? search, string? status, int page, int pageSize, CancellationToken ct)
     {
         search = search?.Trim();
         if (page < 1 || pageSize is < 1 or > 100 || search?.Length > 200)
@@ -484,6 +484,19 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
                 || EF.Functions.ILike(note.VehicleNumber ?? "", pattern, escape)
                 || EF.Functions.ILike(note.DriverName ?? "", pattern, escape));
         }
+
+        // Match the received-pallet rules used when displaying the dispatch note status.
+        var pallets = source.Set<FactoryPallet>();
+        query = status?.Trim() switch
+        {
+            null or "" => query,
+            "Dispatched" => query.Where(note => !pallets.Any(p => p.DispatchNoteId == note.Id && p.Status == "Received")),
+            "PartiallyReceived" => query.Where(note => pallets.Any(p => p.DispatchNoteId == note.Id && p.Status == "Received")
+                && pallets.Any(p => p.DispatchNoteId == note.Id && p.Status != "Received")),
+            "Received" => query.Where(note => pallets.Any(p => p.DispatchNoteId == note.Id && p.Status == "Received")
+                && !pallets.Any(p => p.DispatchNoteId == note.Id && p.Status != "Received")),
+            _ => throw FactoryException.Validation("Trạng thái phiếu xuất không hợp lệ.")
+        };
 
         var total = await query.CountAsync(ct);
         page = Math.Min(page, Math.Max(1, (int)Math.Ceiling((double)total / pageSize)));
