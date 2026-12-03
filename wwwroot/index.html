@@ -320,6 +320,27 @@
           </div>
 
           <div class="master-block">
+            <h3>Lịch đồng bộ SKU</h3>
+            <form id="sku-sync-form" class="standards-form">
+              <label>Kiểu lịch
+                <select id="sku-sync-mode">
+                  <option value="Interval">Lặp lại theo khoảng thời gian</option>
+                  <option value="Daily">Giờ cố định hằng ngày</option>
+                </select>
+              </label>
+              <label id="sku-sync-interval-field">Lặp lại mỗi (phút)
+                <input id="sku-sync-minutes" type="number" min="1" max="10080" step="1" required />
+              </label>
+              <label id="sku-sync-daily-field" hidden>Giờ chạy (giờ Việt Nam)
+                <input id="sku-sync-times" placeholder="VD: 08:00, 15:30" aria-describedby="sku-sync-times-hint" disabled />
+                <small id="sku-sync-times-hint">Nhập HH:mm, cách nhau bằng dấu phẩy.</small>
+              </label>
+              <div class="wide row-actions"><button id="sku-sync-save" class="primary" disabled>Lưu lịch đồng bộ</button></div>
+            </form>
+            <p id="sku-sync-status" class="muted" role="status"></p>
+          </div>
+
+          <div class="master-block">
             <h3>1. Danh sách Line sản xuất (Cấu hình Line – SKU)</h3>
             <p class="muted">Nhấn &quot;Cấu hình SKU&quot; ở từng line để mở bảng chọn các SKU được phép sản xuất trên line đó. Line chưa cấu hình sẽ hiển thị tất cả SKU.</p>
             <div id="line-rules-summary" class="table-wrap"></div>

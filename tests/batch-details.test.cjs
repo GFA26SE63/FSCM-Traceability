@@ -423,6 +423,25 @@ test('production recalculates a read-only expiry when the SKU or production date
   assert.match(html, /id="production-expiry"[^>]*readonly/);
 });
 
+test('master data loads and saves a fixed SKU sync schedule', async () => {
+  const app = await setup('', '/master-data');
+  app.run(`globalThis.savedSchedule = null;
+    api = async (path, method, body) => {
+      if (method === 'POST') savedSchedule = body;
+      return body || {mode:'Interval', intervalMinutes:5, dailyTimes:[]};
+    };`);
+  await app.run('loadSkuSyncSchedule()');
+  assert.equal(app.nodes['sku-sync-minutes'].value, 5);
+  const mode = app.nodes['sku-sync-mode'];
+  mode.value = 'Daily';
+  mode.onchange();
+  assert.equal(app.nodes['sku-sync-interval-field'].hidden, true);
+  assert.equal(app.nodes['sku-sync-daily-field'].hidden, false);
+  app.nodes['sku-sync-times'].value = '08:00, 15:30';
+  await app.nodes['sku-sync-form'].onsubmit({ preventDefault() {} });
+  assert.deepEqual(JSON.parse(app.run('JSON.stringify(savedSchedule)')), {mode:'Daily', intervalMinutes:null, dailyTimes:['08:00','15:30']});
+});
+
 test('factory can load SKU and packaging for production while FSCM warehouses are unavailable', async () => {
   const app = await setup();
   app.run(`api = async path => {
