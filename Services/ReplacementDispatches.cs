@@ -22,16 +22,17 @@ public sealed partial class ProductionService
         var pallets = await source.Set<FactoryPallet>().AsNoTracking()
             .Where(x => x.DispatchNoteId == note.Id && x.ReceiptDocumentId != null && x.ReceiptInspectionJson != null)
             .OrderBy(x => x.Code).ToArrayAsync(ct);
-        var shortages = pallets.Select(pallet => (Pallet: pallet, Missing: CountMissing(pallet))).Where(x => x.Missing > 0);
+        var shortages = pallets.Where(pallet => CountPotentialReplacement(pallet) > 0);
         var progress = new List<FactoryReplacementProgress>();
-        foreach (var receipt in shortages.GroupBy(x => x.Pallet.ReceiptDocumentId!.Value))
+        foreach (var receipt in shortages.GroupBy(x => x.ReceiptDocumentId!.Value))
         {
             var reports = await fscm.ReceiptShortagesAsync(receipt.Key, token, ct);
             var dispatches = await ReplacementDispatchesAsync(receipt.Key, ct);
-            foreach (var (pallet, initial) in receipt)
+            foreach (var pallet in receipt)
             {
                 var report = reports.SingleOrDefault(x => x.PalletCode == pallet.Code);
-                if (report is not null)
+                var initial = report?.ReplacementCartonCodes?.Length ?? CountMissing(pallet);
+                if (report is not null && initial > 0)
                     progress.Add(Progress(pallet, report, initial, dispatches.Where(x => x.OriginalPalletId == pallet.Id).ToArray()));
             }
         }
@@ -46,8 +47,9 @@ public sealed partial class ProductionService
             throw FactoryException.Validation("Chọn phiếu xuất gốc và pallet gốc bị thiếu.");
         var pallet = await source.Set<FactoryPallet>().AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == palletId && x.DispatchNoteId == dispatchId, ct);
-        if (pallet?.ReceiptDocumentId is not Guid receiptId || pallet.DestinationWarehouseId != request.DestinationWarehouseId || CountMissing(pallet) == 0)
-            throw FactoryException.Conflict("Pallet gốc chưa có xác nhận thiếu từ kho nhận.");
+        if (pallet?.ReceiptDocumentId is not Guid receiptId || pallet.DestinationWarehouseId != request.DestinationWarehouseId ||
+            CountPotentialReplacement(pallet) == 0)
+            throw FactoryException.Conflict("Pallet gốc chưa có ghi nhận thiếu hoặc hỏng từ kho nhận.");
         if (await source.Set<FactoryDispatchNote>().AnyAsync(x => x.Id == dispatchId && x.OriginalDispatchId != null, ct))
             throw FactoryException.Conflict("Hãy lập xuất bù từ phiếu xuất gốc.");
         var batch = await source.Set<FactoryProductionBatch>().AsNoTracking().SingleAsync(x => x.Id == pallet.ProductionBatchId, ct);
@@ -60,7 +62,7 @@ public sealed partial class ProductionService
         if (report?.ReceiptStatus != "Posted")
             throw FactoryException.Conflict("Kho cần ghi sổ phiếu nhập gốc trước khi xuất bù.");
         var dispatches = (await ReplacementDispatchesAsync(receiptId, ct)).Where(x => x.OriginalPalletId == pallet.Id).ToArray();
-        var progress = Progress(pallet, report, CountMissing(pallet), dispatches);
+        var progress = Progress(pallet, report, report.ReplacementCartonCodes?.Length ?? CountMissing(pallet), dispatches);
         if (cartons == 0 || cartons > progress.AvailableToDispatch)
             throw FactoryException.Conflict($"Pallet gốc chỉ còn {progress.AvailableToDispatch} thùng có thể xuất bù sau khi tính hàng đang giao.");
         return (dispatchId, palletId, receiptId);
@@ -68,6 +70,9 @@ public sealed partial class ProductionService
 
     private static int CountMissing(FactoryPallet pallet) => ReceiptInspection.Read(pallet.ReceiptInspectionJson ?? "[]")
         .Count(x => x.Disposition == "Missing");
+
+    private static int CountPotentialReplacement(FactoryPallet pallet) => ReceiptInspection.Read(pallet.ReceiptInspectionJson ?? "[]")
+        .Count(x => x.Disposition is "Missing" or "Damaged");
 
     private static FactoryReplacementDispatch ToReplacementDispatch(FactoryDispatchNote note) =>
         new(note.Id, note.Code, note.OriginalPalletId!.Value, note.CartonCount, JsonSerializer.Deserialize<string[]>(note.PalletCodesJson)!);
@@ -78,7 +83,7 @@ public sealed partial class ProductionService
         var dispatched = dispatches.Sum(x => x.CartonCount);
         var replacementPalletCodes = dispatches.SelectMany(x => x.PalletCodes).ToHashSet();
         var receivedFromDispatches = report.Supplements.Where(x => replacementPalletCodes.Contains(x.PalletCode)).Sum(x => x.ReceivedCodes.Length);
-        var outstanding = report.MissingCartonCodes.Length;
+        var outstanding = (report.OutstandingReplacementCartonCodes ?? report.MissingCartonCodes).Length;
         var available = report.ReceiptStatus == "Posted" ? Math.Max(0, outstanding - (dispatched - receivedFromDispatches)) : 0;
         return new(pallet.Id, pallet.Code, pallet.ReceiptDocumentId!.Value, report.ReceiptCode, initial, dispatched,
             initial - outstanding, outstanding, available, dispatches, report.Supplements);
