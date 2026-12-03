@@ -134,7 +134,10 @@ test('factory report tables paginate independently and reset when the report is 
   assert.match(detail.textContent, /14\/11\/2026/);
   assert.equal(find(detailPager, 'Trang sau').disabled, true);
 
-  app.run("renderProductionReport(productionRows, '2026-11-01', '2026-11-30')");
+  const productionSheets = app.run("renderProductionReport(productionRows, '2026-11-01', '2026-11-30')");
+  assert.equal(productionSheets[0][1].length, 13);
+  assert.equal(productionSheets[1][1].at(-1)[2], 'SKU-12');
+  assert.equal(productionSheets[1][1].at(-1).at(-1), 240);
   const totals = app.nodes['report-totals'].textContent;
   const legend = app.nodes['report-chart-legend'].textContent;
   assert.match(detailPager.textContent, /Trang 1\/2/);
@@ -155,6 +158,40 @@ test('factory report tables paginate independently and reset when the report is 
   assert.equal(detailPager.hidden, true);
   assert.equal(linePager.hidden, true);
   assert.match(detail.textContent, /SKU-1/);
+});
+
+test('factory report export uses the last loaded tab and filters and clears on invalid input', async () => {
+  const app = await setup('', '/reports');
+  const downloads = [];
+  app.context.downloadReportWorkbook = (filename, sheets) => downloads.push({ filename, sheets });
+  await app.run('initializeFactoryReports()');
+  app.nodes['report-from'].value = '2026-11-01';
+  app.nodes['report-to'].value = '2026-11-30';
+  app.nodes['report-warehouse'].value = 'warehouse';
+  await app.run('loadFactoryReport()');
+  const exportButton = app.nodes['report-export'];
+  assert.equal(exportButton.disabled, false);
+  exportButton.onclick();
+  assert.equal(downloads[0].filename, 'bao-cao-xuat-den-kho-2026-11-01_2026-11-30.xlsx');
+  assert.equal(downloads[0].sheets[0][1][2][1], 'Kho Bình Tân');
+  assert.equal(downloads[0].sheets[1][1][1].at(-1), 240);
+
+  app.nodes['report-line'].value = 'A';
+  const loading = app.run("switchFactoryReport('production')");
+  assert.equal(exportButton.disabled, true);
+  exportButton.onclick();
+  assert.equal(downloads.length, 1);
+  await loading;
+  exportButton.onclick();
+  assert.equal(downloads[1].sheets[0][1][2][1], 'A');
+  assert.equal(downloads[1].sheets[1][0], 'Theo ngày và line');
+  assert.equal(downloads[1].sheets[2][1][1][2], 'SKU001');
+
+  app.nodes['report-from'].value = '';
+  await app.run('loadFactoryReport()');
+  assert.equal(exportButton.disabled, true);
+  exportButton.onclick();
+  assert.equal(downloads.length, 2);
 });
 
 test('production chart keeps small quantities readable alongside a production spike and preserves zero days', async () => {
