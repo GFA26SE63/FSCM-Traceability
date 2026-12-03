@@ -4,8 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
-    <link rel="stylesheet" href="/app.css?v=dispatch-pallet-1" />
-    <script src="/reports.js?v=factory-reports-3" defer></script>
+    <link rel="stylesheet" href="/app.css?v=factory-reports-4" />
+    <script src="/report-workbook.js" defer></script>
+    <script src="/reports.js?v=factory-reports-4" defer></script>
     <script src="/app.js?v=dispatch-pallet-1" defer></script>
   </head>
   <body>
@@ -414,7 +415,10 @@
             <label id="report-line-field" hidden>Dây chuyền<select id="report-line">
               <option value="">Tất cả line</option><option>A</option><option>B</option><option>C</option><option>D</option>
             </select></label>
-            <button class="primary" type="submit">Xem báo cáo</button>
+            <div class="report-actions">
+              <button class="primary" type="submit">Xem báo cáo</button>
+              <button id="report-export" type="button" disabled>Xuất Excel</button>
+            </div>
           </form>
           <p id="report-status" role="status" aria-live="polite"></p>
           <div id="report-totals" class="report-totals"></div>
