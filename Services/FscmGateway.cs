@@ -12,32 +12,51 @@ public interface IFscmGateway
     Task<FscmProduct> ProductAsync(Guid id, string accessToken, CancellationToken ct);
     Task<FscmWarehouse> WarehouseAsync(Guid id, string accessToken, CancellationToken ct);
     Task<FscmProduct[]> ProductsAsync(string accessToken, CancellationToken ct);
+    Task<FscmProduct[]> SkuMasterAsync(CancellationToken ct);
     Task<FscmWarehouse[]> WarehousesAsync(string accessToken, CancellationToken ct);
     Task<Guid[]> HeldProductionIdsAsync(Guid[] batchIds, CancellationToken ct);
+    Task<WarehouseShortage[]> ReceiptShortagesAsync(Guid receiptId, string accessToken, CancellationToken ct);
 }
 
 public sealed class FscmGateway(HttpClient http, IConfiguration configuration) : IFscmGateway
 {
     private async Task<T> Send<T>(HttpMethod method, string path, object? body, string? token, CancellationToken ct,
-        string? notFoundMessage = null, string? integrationKey = null)
+        string? notFoundMessage = null, string? integrationKey = null, int? timeoutSeconds = null)
     {
         using var request = new HttpRequestMessage(method, path);
         if (body is not null) request.Content = JsonContent.Create(body);
         if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (integrationKey is not null) request.Headers.Add("X-Traceability-Key", integrationKey);
-        using var response = await http.SendAsync(request, ct);
-        if (response.StatusCode == HttpStatusCode.NotFound && notFoundMessage is not null)
-            throw FactoryException.NotFound(notFoundMessage);
-        if (!response.IsSuccessStatusCode)
-            throw new FactoryException(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? (int)response.StatusCode : 502,
-                "FSCM từ chối yêu cầu hoặc không khả dụng. Kiểm tra tài khoản và kết nối FSCM.");
-        return await response.Content.ReadFromJsonAsync<T>(ct) ?? throw new FactoryException(502, "FSCM trả dữ liệu không hợp lệ.");
+        using var timeout = timeoutSeconds.HasValue ? CancellationTokenSource.CreateLinkedTokenSource(ct) : null;
+        if (timeoutSeconds is int seconds) timeout!.CancelAfter(TimeSpan.FromSeconds(seconds));
+        var requestToken = timeout?.Token ?? ct;
+        try
+        {
+            using var response = await http.SendAsync(request, requestToken);
+            if (response.StatusCode == HttpStatusCode.NotFound && notFoundMessage is not null)
+                throw FactoryException.NotFound(notFoundMessage);
+            if ((int)response.StatusCode >= 500)
+                throw FactoryException.FscmUnavailable();
+            if (!response.IsSuccessStatusCode)
+                throw new FactoryException(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? (int)response.StatusCode : 502,
+                    "FSCM từ chối yêu cầu. Kiểm tra tài khoản và kết nối FSCM.");
+            return await response.Content.ReadFromJsonAsync<T>(requestToken) ?? throw new FactoryException(502, "FSCM trả dữ liệu không hợp lệ.");
+        }
+        catch (HttpRequestException) { throw FactoryException.FscmUnavailable(); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw FactoryException.FscmUnavailable(); }
     }
     public Task<FscmSession> LoginAsync(LoginRequest request, CancellationToken ct) => Send<FscmSession>(HttpMethod.Post, "api/v1/auth/login", request, null, ct);
     public Task<FscmSession> RefreshAsync(string token, CancellationToken ct) => Send<FscmSession>(HttpMethod.Post, "api/v1/auth/refresh", new { refreshToken = token }, null, ct);
-    public Task<FscmUser> MeAsync(string token, CancellationToken ct) => Send<FscmUser>(HttpMethod.Get, "api/v1/auth/me", null, token, ct);
+    public Task<FscmUser> MeAsync(string token, CancellationToken ct) => Send<FscmUser>(HttpMethod.Get, "api/v1/auth/me", null, token, ct, timeoutSeconds: 4);
     public Task<FscmProduct> ProductAsync(Guid id, string token, CancellationToken ct) =>
-        Send<FscmProduct>(HttpMethod.Get, $"api/v1/products/{id}", null, token, ct, "Không tìm thấy sản phẩm trong FSCM.");
+        Send<FscmProduct>(HttpMethod.Get, $"api/v1/products/{id}", null, token, ct, "Không tìm thấy sản phẩm trong FSCM.", timeoutSeconds: 4);
+    public Task<FscmProduct[]> SkuMasterAsync(CancellationToken ct)
+    {
+        var key = configuration["Integration:ApiKey"];
+        if (string.IsNullOrWhiteSpace(key) || key.Length < 32)
+            throw new FactoryException(503, "Chưa cấu hình khóa đồng bộ danh mục SKU với FSCM.");
+        return Send<FscmProduct[]>(HttpMethod.Get, "api/v1/factory-traceability/sku-master", null, null, ct, integrationKey: key);
+    }
     public Task<FscmWarehouse> WarehouseAsync(Guid id, string token, CancellationToken ct) =>
         Send<FscmWarehouse>(HttpMethod.Get, $"api/v1/warehouses/{id}", null, token, ct, "Không tìm thấy kho đích trong FSCM.");
     public async Task<FscmProduct[]> ProductsAsync(string token, CancellationToken ct)
@@ -54,6 +73,8 @@ public sealed class FscmGateway(HttpClient http, IConfiguration configuration) :
         return all.ToArray();
     }
     public Task<FscmWarehouse[]> WarehousesAsync(string token, CancellationToken ct) => Send<FscmWarehouse[]>(HttpMethod.Get, "api/v1/warehouses", null, token, ct);
+    public Task<WarehouseShortage[]> ReceiptShortagesAsync(Guid receiptId, string token, CancellationToken ct) =>
+        Send<WarehouseShortage[]>(HttpMethod.Get, $"api/v1/warehouse-documents/{receiptId}/receipt-reports", null, token, ct);
 
     public async Task<Guid[]> HeldProductionIdsAsync(Guid[] batchIds, CancellationToken ct)
     {
@@ -65,13 +86,9 @@ public sealed class FscmGateway(HttpClient http, IConfiguration configuration) :
             return await Send<Guid[]>(HttpMethod.Post, "api/v1/factory-traceability/production-holds", batchIds, null, ct,
                 integrationKey: key);
         }
-        catch (HttpRequestException)
+        catch (FactoryException error) when (error.IsFscmUnavailable)
         {
             throw new FactoryException(503, "Chưa kết nối được FSCM để kiểm tra lô thu hồi. Thử lại trước khi xuất.");
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw new FactoryException(503, "FSCM phản hồi quá thời gian kiểm tra lô thu hồi. Thử lại trước khi xuất.");
         }
     }
 }

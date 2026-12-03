@@ -13,11 +13,21 @@ public sealed class FactoryProductionBatch
     public string ProductName { get; set; } = "";
     public DateOnly ProductionDate { get; set; }
     public DateOnly ExpirationDate { get; set; }
+    public int? ShelfLifeHoursUsed { get; set; }
+    public DateTimeOffset? SkuMasterUpdatedAt { get; set; }
+    public DateTimeOffset? OfflineSkuSyncedAt { get; set; }
     public int UnitsPerCarton { get; set; }
     public string OperationKey { get; set; } = "";
     public string RequestHash { get; set; } = "";
     public Guid CreatedByUserId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class FactorySkuMasterSnapshot
+{
+    public int Id { get; set; }
+    public string ProductsJson { get; set; } = "[]";
+    public DateTimeOffset SyncedAt { get; set; }
 }
 
 public sealed class FactoryPallet
@@ -39,6 +49,9 @@ public sealed class FactoryPallet
 public sealed class FactoryDispatchNote
 {
     public Guid Id { get; set; }
+    public Guid? OriginalDispatchId { get; set; }
+    public Guid? OriginalPalletId { get; set; }
+    public Guid? OriginalReceiptId { get; set; }
     public string Code { get; set; } = "";
     public string FactoryCode { get; set; } = "F01";
     public Guid DestinationWarehouseId { get; set; }

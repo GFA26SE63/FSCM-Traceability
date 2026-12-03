@@ -4,9 +4,9 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
-    <link rel="stylesheet" href="/app.css?v=factory-reports-2" />
+    <link rel="stylesheet" href="/app.css?v=factory-sku-sync-layout-1" />
     <script src="/reports.js?v=factory-reports-2" defer></script>
-    <script src="/app.js?v=factory-reports-1" defer></script>
+    <script src="/app.js?v=factory-sku-sync-history-1" defer></script>
   </head>
   <body>
     <header>
@@ -118,8 +118,9 @@
                   type="date"
                   required /></label
               ><label
-                >Hạn sử dụng<input name="expirationDate" type="date" required
-              /></label>
+                >Hạn sử dụng<input name="expirationDate" id="production-expiry" type="date" readonly aria-describedby="production-expiry-hint" />
+                <small id="production-expiry-hint" class="muted" aria-live="polite"></small>
+              </label>
               <label
                 >Số pallet<input
                   name="palletCount"
@@ -211,7 +212,11 @@
               <p class="muted">Lưu vết và quản lý toàn bộ phiếu xuất xưởng (PXN) đã lập tại nhà máy, tra cứu tình trạng tiếp nhận và in phiếu xuất kho kiêm vận chuyển nội bộ.</p>
               <button type="button" id="btn-refresh-dispatches" class="btn-sm">Làm mới sổ xuất</button>
             </div>
+            <div class="dispatch-filters-bar">
+              <input id="dispatch-notes-search" type="search" aria-label="Tìm phiếu xuất theo mã PXN, kho nhận, biển số hoặc tài xế" placeholder="Mã PXN, kho, xe, tài xế…" maxlength="200" autocomplete="off" />
+            </div>
             <div id="dispatch-notes-table" class="table-wrap"></div>
+            <nav id="dispatch-notes-pager" class="mapping-pager" aria-label="Phân trang phiếu xuất"></nav>
           </div>
 
           <!-- View 3: Danh sách lô sản xuất (Batch list) -->
@@ -312,6 +317,44 @@
               <h2>Quy chuẩn Line – SKU &amp; Đóng gói</h2>
             </div>
             <span class="pill">Áp dụng tự động khi tạo lô</span>
+          </div>
+
+          <div class="master-block">
+            <h3>Lịch đồng bộ SKU</h3>
+            <form id="sku-sync-form" class="standards-form">
+              <label>Kiểu lịch
+                <select id="sku-sync-mode">
+                  <option value="Interval">Lặp lại theo khoảng thời gian</option>
+                  <option value="Daily">Giờ cố định hằng ngày</option>
+                </select>
+              </label>
+              <label id="sku-sync-interval-field">Lặp lại mỗi (phút)
+                <input id="sku-sync-minutes" type="number" min="1" max="10080" step="1" required />
+              </label>
+              <label id="sku-sync-daily-field" hidden>Giờ chạy (giờ Việt Nam)
+                <input id="sku-sync-times" placeholder="VD: 08:00, 15:30" aria-describedby="sku-sync-times-hint" disabled />
+              </label>
+              <div class="row-actions"><button id="sku-sync-save" class="primary" disabled>Lưu lịch đồng bộ</button></div>
+              <small id="sku-sync-times-hint">Nhập HH:mm, cách nhau bằng dấu phẩy.</small>
+            </form>
+            <p id="sku-sync-status" class="muted" role="status"></p>
+            <button type="button" id="open-sku-sync-history">Xem lịch sử đồng bộ</button>
+            <dialog id="sku-sync-history" class="dispatch-dialog" aria-labelledby="sku-sync-history-title">
+              <div class="dialog-header">
+                <h2 id="sku-sync-history-title">Lịch sử đồng bộ SKU</h2>
+                <div class="row-actions">
+                  <button type="button" id="refresh-sku-sync-history">Làm mới</button>
+                  <button type="button" id="close-sku-sync-history">Đóng</button>
+                </div>
+              </div>
+              <p id="sku-sync-history-status" class="muted" role="status"></p>
+              <div id="sku-sync-history-table"></div>
+              <div id="sku-sync-history-paging" class="row-actions" hidden>
+                <button type="button" id="prev-sku-sync-history">Trước</button>
+                <span id="sku-sync-history-page" class="muted"></span>
+                <button type="button" id="next-sku-sync-history">Sau</button>
+              </div>
+            </dialog>
           </div>
 
           <div class="master-block">

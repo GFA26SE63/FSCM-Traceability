@@ -19,12 +19,20 @@ Mở http://localhost:5250/ và đăng nhập bằng Admin FSCM. Backend FSCM lo
 | Traceability | `ConnectionStrings__TraceabilityConnection` | Kết nối DB `fscm_traceability` |
 | Traceability | `Fscm__BaseUrl` | Origin API FSCM, có dấu `/` cuối, dùng HTTPS khi deploy |
 | Traceability | `Integration__ApiKey` | Khóa dịch vụ ngẫu nhiên, tối thiểu 32 ký tự |
+| Traceability | `CatalogSync__IntervalMinutes` | Khoảng lặp khởi tạo khi chưa có cài đặt, mặc định 5 phút |
+| Traceability | `CatalogSync__OfflineMaxAgeHours` | Bản SKU dùng offline tối đa 8 giờ theo mặc định |
 | Traceability | `DataProtection__KeyPath` | Thư mục persistent cho khóa cookie; App Service Windows dùng `D:\home\site\keys`, Docker dùng `/keys` |
 | FSCM | `Traceability__BaseUrl` | Origin API traceability, có dấu `/` cuối |
 | FSCM | `Traceability__PublicUrl` | URL giao diện traceability để mở từ FSCM |
 | FSCM | `Traceability__ApiKey` | Cùng khóa dịch vụ phía traceability |
 
 Không cấu hình DB kho hoặc JWT signing secret trong traceability. Đăng nhập/kiểm tra tài khoản qua API FSCM; token được giữ trong cookie mã hóa HttpOnly của nhà máy, không trả token cho JavaScript hoặc lưu localStorage. API đăng nhập giới hạn tần suất; thao tác giao diện yêu cầu custom header để chặn form cross-site. Endpoint dịch vụ dùng khóa riêng và so sánh constant time. Chỉ expose HTTPS khi deploy để cookie Secure hoạt động.
+
+### Đồng bộ danh mục SKU và sản xuất khi mất kết nối
+
+Traceability lấy toàn bộ SKU đang phát hành từ FSCM qua `GET /api/v1/factory-traceability/sku-master` bằng khóa dịch vụ. Trong **Cấu hình Master Data → Lịch đồng bộ SKU**, Admin chọn lặp lại theo phút hoặc chạy vào các giờ cố định hằng ngày theo giờ Việt Nam. Cài đặt được lưu trong DB Traceability. Worker kiểm tra lịch mỗi 15 giây. Khoảng lặp ban đầu mặc định là 5 phút. Mỗi lần đồng bộ thành công thay thế toàn bộ bản danh mục trong DB Traceability. Nếu lần đồng bộ lỗi, hệ thống giữ bản thành công gần nhất và thử lại vào kỳ sau.
+
+Khi FSCM gián đoạn, Admin đã đăng nhập và còn phiên hợp lệ có thể tạo BID, tính HSD từ `ShelfLifeHours` của bản danh mục đồng bộ trong 8 giờ gần nhất và in tem từ Traceability. BID lưu HSD đã xác nhận, thời hạn chuẩn đã dùng, thời điểm cập nhật SKU và thời điểm đồng bộ nếu tạo offline. Cần kết nối FSCM để đăng nhập mới. Cả hai luồng phát hành pallet vẫn kiểm tra trực tiếp kho nhận và tình trạng thu hồi trước khi xuất.
 
 ### Docker / hosting container khác (tùy chọn)
 

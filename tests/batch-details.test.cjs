@@ -370,6 +370,152 @@ test('dispatch notes table renders factory dispatch notes with print link and st
   assert.ok(printLink);
   assert.equal(printLink.href, '/api/dispatches/note-1/print');
 });
+
+test('dispatch book pages through results and resets the page when search changes', async () => {
+  const app = await setup('', '/issuance');
+  app.context.note = { id: 'note-1', code: 'PXN-001', destinationWarehouseName: 'Kho Thủ Đức', status: 'Dispatched',
+    palletCount: 2, cartonCount: 20, unitCount: 240, dispatchedAt: '2026-11-21T14:30:00Z' };
+  app.run(`globalThis.dispatchRequests = []; api = async url => {
+    dispatchRequests.push(url);
+    const params = new URLSearchParams(url.split('?')[1]);
+    const page = Number(params.get('page'));
+    return { page, pageSize: 10, totalCount: params.has('search') ? 0 : 17,
+      items: params.has('search') ? [] : [{ ...note, code: 'PXN-00' + page }] };
+  };`);
+  await app.run('loadDispatchNotes()');
+  const pager = app.nodes['dispatch-notes-pager'];
+  assert.match(pager.textContent, /17 phiếu · Trang 1\/2/);
+  assert.equal(find(pager, 'Trang trước').disabled, true);
+  await find(pager, 'Trang sau').onclick();
+  assert.match(app.nodes['dispatch-notes-table'].textContent, /PXN-002/);
+  assert.equal(find(pager, 'Trang sau').disabled, true);
+
+  const search = app.nodes['dispatch-notes-search'];
+  search.value = '  Kho Bình Chánh  ';
+  await search.oninput();
+  const requests = app.run('dispatchRequests');
+  const query = new URL(requests.at(-1), 'http://factory.test').searchParams;
+  assert.equal(query.get('search'), 'Kho Bình Chánh');
+  assert.equal(query.get('page'), '1');
+  assert.match(app.nodes['dispatch-notes-table'].textContent, /Không tìm thấy phiếu xuất phù hợp/);
+});
+
+test('production recalculates a read-only expiry when the SKU or production date changes', async () => {
+  const app = await setup();
+  app.run(`catalogProducts = [
+    {id:'sku-a', sku:'A', name:'A', status:'Published', shelfLifeHours:720},
+    {id:'sku-b', sku:'B', name:'B', status:'Published', shelfLifeHours:48},
+    {id:'sku-c', sku:'C', name:'C', status:'Published', shelfLifeHours:36}
+  ];
+  standards = {packagingSpecs:['sku-a','sku-b','sku-c'].map(productId => ({productId, cartonsPerPallet:1, unitsPerCarton:1})),lineRules:[]};`);
+  app.nodes['production-date'].value = '2026-12-01';
+  app.run("setProductionSku('sku-a')");
+  assert.equal(app.nodes['production-expiry'].value, '2026-12-31');
+  app.nodes['production-date'].value = '2026-12-03';
+  app.nodes['production-form'].oninput();
+  assert.equal(app.nodes['production-expiry'].value, '2027-01-02');
+  app.run("setProductionSku('sku-b')");
+  assert.equal(app.nodes['production-expiry'].value, '2026-12-05');
+  app.run("setProductionSku('sku-c')");
+  assert.equal(app.nodes['production-expiry'].value, '');
+  assert.equal(app.nodes['btn-simulate-production'].disabled, true);
+  const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
+  assert.match(html, /id="production-expiry"[^>]*readonly/);
+});
+
+test('master data loads and saves a fixed SKU sync schedule', async () => {
+  const app = await setup('', '/master-data');
+  app.run(`globalThis.savedSchedule = null;
+    api = async (path, method, body) => {
+      if (method === 'POST') savedSchedule = body;
+      return body || {mode:'Interval', intervalMinutes:5, dailyTimes:[]};
+    };`);
+  await app.run('loadSkuSyncSchedule()');
+  assert.equal(app.nodes['sku-sync-minutes'].value, 5);
+  const mode = app.nodes['sku-sync-mode'];
+  mode.value = 'Daily';
+  mode.onchange();
+  assert.equal(app.nodes['sku-sync-interval-field'].hidden, true);
+  assert.equal(app.nodes['sku-sync-daily-field'].hidden, false);
+  app.nodes['sku-sync-times'].value = '08:00, 15:30';
+  await app.nodes['sku-sync-form'].onsubmit({ preventDefault() {} });
+  assert.deepEqual(JSON.parse(app.run('JSON.stringify(savedSchedule)')), {mode:'Daily', intervalMinutes:null, dailyTimes:['08:00','15:30']});
+});
+
+test('SKU sync history shows the failure and refreshes the linked retry without resetting schedule edits', async () => {
+  const app = await setup('', '/master-data');
+  app.run(`globalThis.retryPath = null;
+    const failure = { id: 'failed-run', status: 'Failed', startedAt: '2026-12-03T01:00:00Z',
+      finishedAt: '2026-12-03T01:00:04Z', error: 'FSCM từ chối khóa đồng bộ (HTTP 403).' };
+    const retry = { id: 'retry-run', retryOfId: failure.id, status: 'Succeeded',
+      startedAt: '2026-12-03T01:05:00Z', finishedAt: '2026-12-03T01:05:03Z', skuCount: 17 };
+    api = async (url, method) => {
+      if (method === 'POST') { retryPath = url; return retry; }
+      if (url === '/api/catalog/sync-schedule') return { lastRun: retryPath ? retry : failure };
+      return { items: retryPath ? [retry, failure] : [failure], page: 1, pageSize: 10, total: 12 };
+    };`);
+  app.nodes['sku-sync-minutes'].value = '35';
+  await app.nodes['open-sku-sync-history'].onclick();
+  const history = app.nodes['sku-sync-history-table'];
+  assert.equal(app.nodes['sku-sync-history'].open, true);
+  assert.equal(app.nodes['prev-sku-sync-history'].disabled, true);
+  assert.equal(app.nodes['next-sku-sync-history'].disabled, false);
+  assert.match(history.textContent, /Thất bại.*HTTP 403/);
+  assert.match(app.nodes['sku-sync-status'].textContent, /Lần chạy gần nhất: Thất bại/);
+  await find(history, 'Đồng bộ lại').onclick();
+  assert.equal(app.run('retryPath'), '/api/catalog/sync-history/failed-run/retry');
+  assert.match(history.textContent, /Chạy lại.*Thành công.*17.*failed-run/);
+  assert.match(app.nodes['sku-sync-status'].textContent, /Lần chạy gần nhất: Thành công/);
+  assert.equal(app.nodes['sku-sync-minutes'].value, '35');
+});
+
+test('factory can load SKU and packaging for production while FSCM warehouses are unavailable', async () => {
+  const app = await setup();
+  app.run(`api = async path => {
+    if (path === '/api/catalog/warehouses') throw Object.assign(new Error('FSCM unavailable'), {status:503});
+    if (path === '/api/catalog/products') return [{id:'offline-sku', sku:'A', name:'A', status:'Published', shelfLifeHours:720}];
+    if (path === '/api/standards') return {packagingSpecs:[{productId:'offline-sku', cartonsPerPallet:1, unitsPerCarton:1}], lineRules:[]};
+  };`);
+  await app.run('loadCatalog()');
+  app.nodes['production-date'].value = '2026-12-01';
+  app.run("setProductionSku('offline-sku')");
+  assert.equal(app.nodes['production-expiry'].value, '2026-12-31');
+  assert.equal(app.nodes['btn-simulate-production'].disabled, false);
+  assert.equal(app.run('warehouses.length'), 0);
+});
+
+test('production shows the latest expiry and requires another submit after a shelf-life change', async () => {
+  const app = await setup();
+  const formData = () => ({
+    productionDate: app.nodes['production-date'].value,
+    expirationDate: app.nodes['production-expiry'].value,
+    palletCount: '1', cartonsPerPallet: '1', unitsPerCarton: '1',
+  });
+  app.context.FormData = class {
+    get(name) { return formData()[name]; }
+    [Symbol.iterator]() { return Object.entries(formData())[Symbol.iterator](); }
+  };
+  app.nodes['production-date'].value = '2026-12-01';
+  app.run(`catalogProducts = [{id:'sku-a', sku:'A', name:'A', status:'Published', shelfLifeHours:720}];
+    standards = {packagingSpecs:[{productId:'sku-a', cartonsPerPallet:1, unitsPerCarton:1}], lineRules:[]};
+    setProductionSku('sku-a');
+    globalThis.submissions = [];
+    api = async (url, method, data) => {
+      submissions.push(data.expirationDate);
+      if (submissions.length === 1) throw Object.assign(new Error('Kiểm tra HSD và bấm tạo lô lại.'), {currentShelfLifeHours:1440});
+      return {id:'new-batch'};
+    };
+    refresh = async () => {};
+    openBatch = async () => {};`);
+  const submit = () => app.nodes['production-form'].onsubmit({ preventDefault() {} });
+  await submit();
+  assert.equal(app.nodes['production-expiry'].value, '2027-01-30');
+  assert.match(app.nodes.notice.textContent, /bấm tạo lô lại/);
+  assert.deepEqual(Array.from(app.run('submissions')), ['2026-12-31']);
+  await submit();
+  assert.deepEqual(Array.from(app.run('submissions')), ['2026-12-31', '2027-01-30']);
+});
+
 test('dispatch-note page also requires vehicle and driver before the confirm popup', async () => {
   const app = await setup('', '/issuance');
   app.run(`readyPallets = [{ palletId: 'p-1', palletCode: 'PID-1', batchId: 'b', batchCode: 'BID', sku: 'SKU001', productName: 'Sữa', productionLine: 'A', productionDate: '2026-11-21', expirationDate: '2026-12-05', cartonCount: 10, unitCount: 120 }];
@@ -391,7 +537,7 @@ test('production requires a published SKU with a packaging spec and permission o
   const app = await setup('', '/production');
   app.run(`
     catalogProducts = [
-      { id: 'sku-1', sku: 'SKU001', name: 'Nước suối 500ml', status: 'Published' },
+      { id: 'sku-1', sku: 'SKU001', name: 'Nước suối 500ml', status: 'Published', shelfLifeHours: 720 },
       { id: 'sku-2', sku: 'SKU002', name: 'Trà xanh 330ml', status: 'Published' },
       { id: 'sku-3', sku: 'SKU003', name: 'Nước cam', status: 'Published' },
       { id: 'sku-4', sku: 'SKU004', name: 'Sữa', status: 'Draft' }
