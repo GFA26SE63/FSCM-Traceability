@@ -892,12 +892,58 @@ if ($('packaging-spec-form')) $('packaging-spec-form').onsubmit = e => {
     notice('Đã lưu quy chuẩn đóng gói cho SKU.');
   });
 };
+function updateSkuSyncFields() {
+  const daily = $('sku-sync-mode').value === 'Daily';
+  $('sku-sync-interval-field').hidden = daily;
+  $('sku-sync-daily-field').hidden = !daily;
+  $('sku-sync-minutes').disabled = daily;
+  $('sku-sync-times').disabled = !daily;
+  $('sku-sync-times').required = daily;
+}
+
+function showSkuSyncSchedule(schedule) {
+  $('sku-sync-mode').value = schedule.mode;
+  $('sku-sync-minutes').value = schedule.intervalMinutes ?? '';
+  $('sku-sync-times').value = schedule.dailyTimes.join(', ');
+  $('sku-sync-save').disabled = false;
+  const last = schedule.lastSyncedAt ? datetime(schedule.lastSyncedAt) : 'Chưa đồng bộ';
+  const next = schedule.nextRunAt ? datetime(schedule.nextRunAt) : '—';
+  $('sku-sync-status').textContent = `Đồng bộ thành công gần nhất: ${last} · Lịch tiếp theo: ${next}`;
+  updateSkuSyncFields();
+}
+
+async function loadSkuSyncSchedule() {
+  try {
+    showSkuSyncSchedule(await api('/api/catalog/sync-schedule'));
+  } catch (error) {
+    $('sku-sync-status').textContent = error.message;
+  }
+}
+
+if ($('sku-sync-form')) {
+  $('sku-sync-mode').onchange = updateSkuSyncFields;
+  $('sku-sync-form').onsubmit = event => {
+    event.preventDefault();
+    return run(async () => {
+      const mode = $('sku-sync-mode').value;
+      const schedule = await api('/api/catalog/sync-schedule', 'POST', {
+        mode,
+        intervalMinutes: mode === 'Interval' ? Number($('sku-sync-minutes').value) : null,
+        dailyTimes: mode === 'Daily' ? $('sku-sync-times').value.split(',').map(time => time.trim()) : []
+      });
+      showSkuSyncSchedule(schedule);
+      notice('Đã lưu lịch đồng bộ SKU.');
+    });
+  };
+}
+
 async function loadCurrentPage() {
   if (page === 'reports') {
     await initializeFactoryReports();
     return;
   }
-  await loadCatalog();
+  if (page === 'master-data') await Promise.all([loadCatalog(), loadSkuSyncSchedule()]);
+  else await loadCatalog();
   await refresh();
   await restoreBatchView();
 }
@@ -937,7 +983,12 @@ if ($('production-form')) $('production-form').onsubmit = e => {
     notice('Đã cấp batch, serial, carton và pallet tại nhà máy. Bấm "In QR lô" để in nhãn QR. Hàng chưa được nhập tồn FSCM.');
   });
 };
-if ($('refresh')) $('refresh').onclick = () => run(async () => { await loadCatalog(); await refresh(); notice('Đã làm mới dữ liệu.'); });
+if ($('refresh')) $('refresh').onclick = () => run(async () => {
+  await loadCatalog();
+  if (page === 'master-data') await loadSkuSyncSchedule();
+  await refresh();
+  notice('Đã làm mới dữ liệu.');
+});
 if ($('trace-form')) $('trace-form').onsubmit = e => { e.preventDefault(); run(async () => {
   const value = new FormData(e.target).get('code').trim(), t = await api('/api/trace?code=' + encodeURIComponent(value)), section = $('trace-result');
   const info = el('div', null, 'detail-grid'); info.append(detail('Batch', t.batch.code), detail('SKU / line', t.sku + ' · ' + t.batch.productionLine), detail('NSX / HSD', date(t.batch.productionDate) + ' / ' + date(t.batch.expirationDate)), detail('Pallet gốc', t.pallet?.code || 'Tra theo batch'), detail('Carton', t.carton?.code || '—'), detail('Serial', t.unit?.code || '—')); section.replaceChildren(info, button('Mở chi tiết lô và mapping', () => openBatch(t.batch.id)));
