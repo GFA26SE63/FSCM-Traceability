@@ -18,6 +18,9 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         skuMaster.ToTable("FACTORY_SKU_MASTER_SNAPSHOT");
         skuMaster.Property(x => x.Id).ValueGeneratedNever();
         skuMaster.Property(x => x.ProductsJson).HasColumnType("jsonb");
+        var syncSchedule = model.Entity<Fscm.Traceability.Services.FactorySkuSyncSchedule>();
+        syncSchedule.ToTable("FACTORY_SKU_SYNC_SCHEDULE");
+        syncSchedule.Property(x => x.Id).ValueGeneratedNever();
         var b = model.Entity<FactoryProductionBatch>();
         b.ToTable("FACTORY_PRODUCTION_BATCH", t => {
             t.HasCheckConstraint("CK_FACTORY_BATCH_Dates", "\"ProductionDate\" < \"ExpirationDate\"");

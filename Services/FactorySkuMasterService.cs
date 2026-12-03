@@ -57,19 +57,19 @@ public sealed class FactorySkuMasterService(FactoryDbContext db, IFscmGateway fs
     }
 }
 
-public sealed class FactorySkuMasterSyncWorker(IServiceScopeFactory scopes, IConfiguration configuration,
+public sealed class FactorySkuMasterSyncWorker(IServiceScopeFactory scopes,
     ILogger<FactorySkuMasterSyncWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var interval = TimeSpan.FromMinutes(Math.Max(1, configuration.GetValue("CatalogSync:IntervalMinutes", 5)));
-        using var timer = new PeriodicTimer(interval);
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
         do
         {
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<FactorySkuMasterService>().SyncAsync(stoppingToken);
+                if (await scope.ServiceProvider.GetRequiredService<FactorySkuSyncScheduleService>().TryClaimDueRunAsync(stoppingToken))
+                    await scope.ServiceProvider.GetRequiredService<FactorySkuMasterService>().SyncAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception error) { logger.LogWarning(error, "Không đồng bộ được danh mục SKU. Giữ bản đồng bộ gần nhất."); }

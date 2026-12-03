@@ -447,6 +447,33 @@ namespace Fscm.Traceability.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Fscm.Traceability.Services.FactorySkuSyncSchedule", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.PrimitiveCollection<string[]>("DailyTimes")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<int>("IntervalMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("LastAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("FACTORY_SKU_SYNC_SCHEDULE", (string)null);
+                });
+
             modelBuilder.Entity("Fscm.Traceability.Models.FactoryCarton", b =>
                 {
                     b.HasOne("Fscm.Traceability.Models.FactoryPallet", null)
