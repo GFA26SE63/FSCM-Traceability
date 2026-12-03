@@ -1472,6 +1472,32 @@ input[readonly] {
   background: #eef4f5;
   color: #3f5860;
 }
+#sku-sync-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) max-content;
+}
+#sku-sync-form input,
+#sku-sync-form select {
+  min-height: 40px;
+}
+#sku-sync-times-hint {
+  grid-column: 1 / -1;
+}
+#sku-sync-daily-field[hidden] ~ #sku-sync-times-hint {
+  display: none;
+}
+@media (max-width: 650px) {
+  #sku-sync-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #sku-sync-form .row-actions {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 440px) {
+  #sku-sync-form {
+    grid-template-columns: 1fr;
+  }
+}
 .report-filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(120px, 1fr)) minmax(150px, 1.35fr) auto;
