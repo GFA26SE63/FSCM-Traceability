@@ -45,11 +45,14 @@ public sealed partial class ProductionService
 
             var originalInspection = ReceiptInspection.Read(original.Pallet.ReceiptInspectionJson ?? "[]");
             var actualInspection = ReceiptInspection.Read(actual.Pallet.ReceiptInspectionJson ?? "[]");
-            var originalMissing = originalInspection.Where(row => row.Disposition == "Missing").Select(row => row.CartonCode).ToHashSet();
+            // FSCM validates the quarantine decision before sending a linked supplement.
+            var replaceable = originalInspection.Where(row => row.Disposition == "Missing" ||
+                (request.OriginalPalletId != request.ReceivedPalletId && row.Disposition == "Damaged"))
+                .Select(row => row.CartonCode).ToHashSet();
             var receivable = actualInspection.Where(row => row.Disposition == "Missing" ||
                     (actual.Pallet.ReceiptDocumentId == request.ReceiptDocumentId && row.Disposition == "Accepted"))
                 .Select(row => row.CartonCode).ToHashSet();
-            if (!originalMissing.IsSupersetOf(covered) || !receivable.IsSupersetOf(received))
+            if (!replaceable.IsSupersetOf(covered) || !receivable.IsSupersetOf(received))
                 throw FactoryException.Conflict("Carton không khớp biên bản kiểm đếm của pallet nhập gốc hoặc pallet nhận thực tế.");
 
             var related = await supplements.AsNoTracking().Where(row => row.OriginalPalletId == request.OriginalPalletId ||

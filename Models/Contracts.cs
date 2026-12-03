@@ -20,7 +20,7 @@ public sealed record FactoryReplacementSource(Guid OriginalDispatchId, Guid Orig
 public sealed record FactoryReplacementDispatch(Guid Id, string Code, Guid OriginalPalletId, int CartonCount, string[] PalletCodes);
 public sealed record WarehouseReplacementReceipt(Guid ReceiptId, string ReceiptCode, string PalletCode, string[] ReceivedCodes);
 public sealed record WarehouseShortage(string PalletCode, string[] MissingCartonCodes, WarehouseReplacementReceipt[] Supplements,
-    string ReceiptCode, string ReceiptStatus);
+    string ReceiptCode, string ReceiptStatus, string[]? ReplacementCartonCodes = null, string[]? OutstandingReplacementCartonCodes = null);
 public sealed record FactoryReplacementProgress(Guid OriginalPalletId, string PalletCode, Guid ReceiptId, string ReceiptCode,
     int InitialShortage, int Dispatched, int Received, int Outstanding, int AvailableToDispatch,
     FactoryReplacementDispatch[] Dispatches, WarehouseReplacementReceipt[] Receipts);
@@ -78,8 +78,11 @@ public sealed record CreateDispatchNoteRequest(
     string? DriverName = null,
     string? Note = null,
     Guid? OriginalDispatchId = null,
-    Guid? OriginalPalletId = null
+    Guid? OriginalPalletId = null,
+    PackReplacementPallet? Split = null
 );
+
+public sealed record PackReplacementPallet(Guid RequestId, string SourcePalletCode, string[] CartonCodes);
 
 public sealed record FactoryDispatchNoteSummary(
     Guid Id,
