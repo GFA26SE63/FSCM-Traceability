@@ -17,7 +17,7 @@ public sealed class FactorySkuSyncSchedule
 
 public sealed record SaveSkuSyncSchedule(string Mode, int? IntervalMinutes, string[]? DailyTimes);
 public sealed record SkuSyncScheduleView(string Mode, int? IntervalMinutes, string[] DailyTimes,
-    DateTimeOffset NextRunAt, DateTimeOffset? LastSyncedAt);
+    DateTimeOffset NextRunAt, DateTimeOffset? LastSyncedAt, FactorySkuSyncRun? LastRun);
 
 public sealed class FactorySkuSyncScheduleService(FactoryDbContext db, IConfiguration configuration, TimeProvider clock)
 {
@@ -27,8 +27,10 @@ public sealed class FactorySkuSyncScheduleService(FactoryDbContext db, IConfigur
         var schedule = await ReadAsync(ct) ?? Default(now);
         var lastSynced = await db.Set<FactorySkuMasterSnapshot>().Where(row => row.Id == 1)
             .Select(row => (DateTimeOffset?)row.SyncedAt).SingleOrDefaultAsync(ct);
+        var lastRun = await db.Set<FactorySkuSyncRun>().AsNoTracking()
+            .OrderByDescending(run => run.StartedAt).ThenByDescending(run => run.Id).FirstOrDefaultAsync(ct);
         return new(schedule.Mode, schedule.Mode == "Interval" ? schedule.IntervalMinutes : null, schedule.DailyTimes,
-            NextRun(schedule), lastSynced);
+            NextRun(schedule), lastSynced, lastRun);
     }
 
     public async Task<SkuSyncScheduleView> SaveAsync(SaveSkuSyncSchedule request, CancellationToken ct)

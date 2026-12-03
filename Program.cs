@@ -26,6 +26,7 @@ public sealed class Program
         builder.Services.AddScoped<ProductionService>();
         builder.Services.AddScoped<FactorySkuMasterService>();
         builder.Services.AddScoped<FactorySkuSyncScheduleService>();
+        builder.Services.AddScoped<FactorySkuSyncHistory>();
         builder.Services.AddHostedService<FactorySkuMasterSyncWorker>();
         builder.Services.AddScoped<FactoryReportService>();
         builder.Services.AddHttpClient<IFscmGateway, FscmGateway>((sp, http) => {
@@ -112,9 +113,13 @@ public sealed class Program
         admin.MapGet("/reports/production", (DateOnly from, DateOnly to, string? line, FactoryReportService reports, CancellationToken ct) =>
             reports.ProductionAsync(from, to, line, ct));
         admin.MapGet("/standards", (ProductionService service, CancellationToken ct) => service.GetStandardsAsync(ct)).WithMetadata(offline);
-        admin.MapGet("/catalog/sync-schedule", (FactorySkuSyncScheduleService service, CancellationToken ct) => service.GetAsync(ct));
+        admin.MapGet("/catalog/sync-schedule", (FactorySkuSyncScheduleService service, CancellationToken ct) => service.GetAsync(ct)).WithMetadata(offline);
         admin.MapPost("/catalog/sync-schedule", (SaveSkuSyncSchedule request, FactorySkuSyncScheduleService service, CancellationToken ct) =>
             service.SaveAsync(request, ct));
+        admin.MapGet("/catalog/sync-history", (FactorySkuSyncHistory service, CancellationToken ct, int page = 1) =>
+            service.PageAsync(page, ct)).WithMetadata(offline);
+        admin.MapPost("/catalog/sync-history/{id:guid}/retry", (Guid id, FactorySkuSyncHistory service, CancellationToken ct) =>
+            service.RetryAsync(id, ct));
         admin.MapPost("/standards/packaging", async (UpsertPackagingSpecRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.UpsertPackagingSpecAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
         admin.MapDelete("/standards/packaging/{productId:guid}", async (Guid productId, ProductionService service, CancellationToken ct) =>
