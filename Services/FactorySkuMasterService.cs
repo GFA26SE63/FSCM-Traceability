@@ -7,21 +7,33 @@ namespace Fscm.Traceability.Services;
 
 public sealed class FactorySkuMasterService(FactoryDbContext db, IFscmGateway fscm, IConfiguration configuration, TimeProvider clock)
 {
-    public async Task SyncAsync(CancellationToken ct)
+    public async Task<FscmProduct[]> FetchValidatedAsync(CancellationToken ct)
     {
-        var syncedAt = clock.GetUtcNow();
         var products = await fscm.SkuMasterAsync(ct);
-        if (products.Any(item => item.Id == Guid.Empty || string.IsNullOrWhiteSpace(item.Sku) || item.Status != "Published" ||
-                                 item.UpdatedAt is null) || products.Select(item => item.Id).Distinct().Count() != products.Length)
-            throw new FactoryException(502, "Danh mục SKU FSCM không hợp lệ.");
+        foreach (var item in products)
+        {
+            var problem = item switch
+            {
+                null => "thiếu dữ liệu sản phẩm",
+                { Id: var id } when id == Guid.Empty => "thiếu ID sản phẩm",
+                { Sku: var sku } when string.IsNullOrWhiteSpace(sku) => "thiếu mã SKU",
+                { Status: not "Published" } => "SKU chưa phát hành",
+                { UpdatedAt: null } => "thiếu thời điểm cập nhật",
+                { ShelfLifeHours: <= 0 } => "hạn sử dụng chuẩn phải lớn hơn 0 giờ",
+                _ => null
+            };
+            if (problem is not null) throw InvalidSku(item?.Sku, problem);
+        }
+        var duplicate = products.GroupBy(item => item.Id).FirstOrDefault(group => group.Count() > 1);
+        if (duplicate is not null)
+            throw InvalidSku(duplicate.First().Sku, "trùng ID sản phẩm");
+        return products;
+    }
 
-        var json = JsonSerializer.Serialize(products);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "FACTORY_SKU_MASTER_SNAPSHOT" ("Id", "ProductsJson", "SyncedAt")
-            VALUES (1, CAST({json} AS jsonb), {syncedAt})
-            ON CONFLICT ("Id") DO UPDATE SET "ProductsJson" = EXCLUDED."ProductsJson", "SyncedAt" = EXCLUDED."SyncedAt"
-            WHERE "FACTORY_SKU_MASTER_SNAPSHOT"."SyncedAt" <= EXCLUDED."SyncedAt"
-            """, ct);
+    private static FactoryException InvalidSku(string? sku, string reason)
+    {
+        var label = string.IsNullOrWhiteSpace(sku) ? "" : $" ({sku[..Math.Min(sku.Length, 50)]})";
+        return new(502, $"Danh mục FSCM có SKU không hợp lệ{label}, {reason}.");
     }
 
     public async Task<(FscmProduct[] Products, DateTimeOffset SyncedAt)> ReadOfflineAsync(CancellationToken ct)
@@ -68,8 +80,7 @@ public sealed class FactorySkuMasterSyncWorker(IServiceScopeFactory scopes,
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                if (await scope.ServiceProvider.GetRequiredService<FactorySkuSyncScheduleService>().TryClaimDueRunAsync(stoppingToken))
-                    await scope.ServiceProvider.GetRequiredService<FactorySkuMasterService>().SyncAsync(stoppingToken);
+                await scope.ServiceProvider.GetRequiredService<FactorySkuSyncHistory>().RunScheduledAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception error) { logger.LogWarning(error, "Không đồng bộ được danh mục SKU. Giữ bản đồng bộ gần nhất."); }
