@@ -6,6 +6,7 @@ const reportNumber = new Intl.NumberFormat('vi-VN');
 const reportVietnamDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' });
 const reportColors = ['#087d69', '#2b5ba1', '#a34724', '#774794', '#86630b'];
 const dayMilliseconds = 86_400_000;
+const reportPageSize = 10;
 
 function initializeFactoryReports() {
   const parts = Object.fromEntries(reportVietnamDate.formatToParts(new Date()).map(({ type, value }) => [type, value]));
@@ -102,6 +103,41 @@ const quantityMeasures = [['Pallet', 'palletCount'], ['Carton', 'cartonCount'], 
 const productionMeasures = [['Lô sản xuất', 'batchCount'], ...quantityMeasures];
 const reportCells = (row, measures) => measures.map(([, key]) => reportNumber.format(row[key]));
 
+function renderReportTable(id, headers, rows) {
+  const container = $(id);
+  const pager = $(id + '-pager');
+  const pages = Math.ceil(rows.length / reportPageSize);
+  pager.hidden = pages <= 1;
+  if (pager.hidden) {
+    pager.replaceChildren();
+    container.replaceChildren(table(headers, rows));
+    return;
+  }
+
+  let page = 1;
+  const summary = el('span');
+  summary.setAttribute('aria-live', 'polite');
+  const previous = el('button', 'Trang trước', 'btn-sm');
+  const next = el('button', 'Trang sau', 'btn-sm');
+  previous.type = next.type = 'button';
+  previous.onclick = () => showPage(page - 1);
+  next.onclick = () => showPage(page + 1);
+  const controls = el('div', null, 'pager-buttons');
+  controls.append(previous, next);
+  pager.replaceChildren(summary, controls);
+
+  function showPage(number) {
+    page = number;
+    const offset = (page - 1) * reportPageSize;
+    container.replaceChildren(table(headers, rows.slice(offset, offset + reportPageSize)));
+    summary.textContent = `${reportNumber.format(rows.length)} dòng · Trang ${page}/${pages}`;
+    previous.disabled = page === 1;
+    next.disabled = page === pages;
+  }
+
+  showPage(1);
+}
+
 function renderDispatchReport(data, names, selected) {
   const warehouseSelect = $('report-warehouse');
   const options = [...names].sort((a, b) => a[1].localeCompare(b[1], 'vi'));
@@ -110,8 +146,8 @@ function renderDispatchReport(data, names, selected) {
   showReportTotals(data.rows, quantityMeasures);
   $('report-detail-title').textContent = 'Chi tiết theo ngày và kho nhận';
   $('report-detail-note').textContent = 'Số lượng tại thời điểm xuất xưởng, kể cả pallet đã được kho xử lý nhận.';
-  $('report-rows').replaceChildren(table(['Ngày xuất', 'Kho nhận', ...quantityMeasures.map(([label]) => label)],
-    data.rows.map(row => [date(row.dispatchDate), names.get(row.warehouseId) || row.warehouseId, ...reportCells(row, quantityMeasures)])));
+  renderReportTable('report-rows', ['Ngày xuất', 'Kho nhận', ...quantityMeasures.map(([label]) => label)],
+    data.rows.map(row => [date(row.dispatchDate), names.get(row.warehouseId) || row.warehouseId, ...reportCells(row, quantityMeasures)]));
   $('report-detail').hidden = false;
 }
 
@@ -135,13 +171,13 @@ function renderProductionReport(rows, from, to) {
   }
 
   const columns = productionMeasures.map(([label]) => label);
-  $('report-line-rows').replaceChildren(table(['Ngày sản xuất', 'Line', ...columns],
-    [...dailyLines.values()].map(row => [date(row.productionDate), row.productionLine, ...reportCells(row, productionMeasures)])));
+  renderReportTable('report-line-rows', ['Ngày sản xuất', 'Line', ...columns],
+    [...dailyLines.values()].map(row => [date(row.productionDate), row.productionLine, ...reportCells(row, productionMeasures)]));
   $('report-line-summary').hidden = rows.length === 0;
   $('report-detail-title').textContent = 'Chi tiết sản xuất theo SKU';
   $('report-detail-note').textContent = 'Sản lượng tính theo ngày sản xuất ghi trên lô, gồm hàng đã đóng, đã xuất và đã có kết quả nhận tại kho.';
-  $('report-rows').replaceChildren(table(['Ngày sản xuất', 'Line', 'SKU', 'Sản phẩm', ...columns],
-    rows.map(row => [date(row.productionDate), row.productionLine, row.sku, row.productName, ...reportCells(row, productionMeasures)])));
+  renderReportTable('report-rows', ['Ngày sản xuất', 'Line', 'SKU', 'Sản phẩm', ...columns],
+    rows.map(row => [date(row.productionDate), row.productionLine, row.sku, row.productName, ...reportCells(row, productionMeasures)]));
   $('report-detail').hidden = false;
   if (!rows.length) return;
 

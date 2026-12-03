@@ -104,6 +104,7 @@ function badge(statusKey) {
   const meta = dispatchStatusMap[statusKey] || { text: statusKey || '—', badge: 'badge-info' };
   return el('span', meta.text, 'badge ' + meta.badge);
 }
+function palletLabelsUrl(palletCode) { return '/api/pallets/' + encodeURIComponent(palletCode) + '/labels'; }
 function batchLabelUrl(id, cartons = false) { return '/api/batches/' + encodeURIComponent(id) + '/labels' + (cartons ? '?cartons=true' : ''); }
 function batchActions(id) { const actions = el('div', null, 'row-actions'); actions.append(button('Xem chi tiết', () => openBatch(id)), link('In QR lô', batchLabelUrl(id))); return actions; }
 function warehouseName(id) { return warehouses.find(w => w.id === id)?.name || 'Chưa phát hành'; }
@@ -186,7 +187,7 @@ function renderReadyPallets() {
       renderReadyPallets();
     };
     const actions = el('div', null, 'row-actions');
-    actions.append(link('In QR pallet', '/api/pallets/' + encodeURIComponent(p.palletCode) + '/labels'));
+    actions.append(link('In QR pallet', palletLabelsUrl(p.palletCode)));
     return [
       chk,
       code(p.palletCode),
@@ -205,8 +206,10 @@ async function loadDispatchNotes(page = dispatchPage) {
   if (!$('dispatch-notes-table')) return;
   const request = ++dispatchRequest;
   const search = $('dispatch-notes-search').value.trim();
+  const status = $('dispatch-notes-status').value;
   const params = new URLSearchParams({ page: String(page), pageSize: String(DISPATCH_PAGE_SIZE) });
   if (search) params.set('search', search);
+  if (status) params.set('status', status);
   const pager = $('dispatch-notes-pager');
   pager.inert = true;
   try {
@@ -231,7 +234,8 @@ async function loadDispatchNotes(page = dispatchPage) {
 function renderDispatchNotes() {
   if (!$('dispatch-notes-table')) return;
   if (!dispatchNotes.length) {
-    const message = $('dispatch-notes-search').value.trim() ? 'Không tìm thấy phiếu xuất phù hợp.' : 'Chưa có phiếu xuất.';
+    const filtered = $('dispatch-notes-search').value.trim() || $('dispatch-notes-status').value;
+    const message = filtered ? 'Không tìm thấy phiếu xuất phù hợp.' : 'Chưa có phiếu xuất.';
     $('dispatch-notes-table').replaceChildren(el('p', message, 'muted'));
   } else $('dispatch-notes-table').replaceChildren(table(['Mã phiếu xuất', 'Thời gian xuất xưởng', 'Kho tiếp nhận', 'Xe / Tài xế', 'Số lượng', 'Trạng thái', 'Thao tác'], dispatchNotes.map(n => {
     const actions = el('div', null, 'row-actions');
@@ -285,33 +289,64 @@ async function openDispatchNote(id) {
   if (n.note) grid.append(detail('Ghi chú xuất kho', n.note));
   if (n.splitFromPalletCode) grid.append(
     detail('Pallet nguồn', code(n.splitFromPalletCode)),
-    link('In lại tem pallet nguồn', '/api/pallets/' + encodeURIComponent(n.splitFromPalletCode) + '/labels')
+    link('In lại tem pallet nguồn', palletLabelsUrl(n.splitFromPalletCode))
   );
 
   const content = $('dispatch-detail-content');
   content.replaceChildren(grid, el('h3', 'Danh sách pallet xuất kho trong phiếu'));
 
-  content.append(table(['STT', 'Mã Pallet', 'Mã Lô (BID)', 'SKU · Sản phẩm', 'NSX / HSD', 'Thùng', 'SP', 'Trạng thái tại kho', 'Đối soát thiếu'], data.pallets.map((p, idx) => {
+  content.append(table(['STT', 'Mã Pallet', 'Mã Lô (BID)', 'SKU · Sản phẩm', 'NSX / HSD', 'Thùng', 'SP', 'Trạng thái tại kho', 'Đối soát thiếu', 'QR'], data.pallets.map((p, idx) => {
     const pStatusText = p.status === 'Received' ? 'Đã nhận kho' : 'Đang vận chuyển';
     const pBadgeClass = p.status === 'Received' ? 'badge-success' : 'badge-warning';
+    const palletButton = el('button', p.palletCode, 'btn-sm pallet-code-button');
+    palletButton.type = 'button';
+    palletButton.setAttribute('aria-label', 'Xem carton của pallet ' + p.palletCode);
+    palletButton.onclick = () => openDispatchPallet(p.palletCode);
+    const qr = link('Generate QR', palletLabelsUrl(p.palletCode));
+    qr.setAttribute('aria-label', 'Generate QR cho pallet ' + p.palletCode);
     return [
       String(idx + 1),
-      n.splitFromPalletCode
-        ? link('In tem ' + p.palletCode, '/api/pallets/' + encodeURIComponent(p.palletCode) + '/labels')
-        : code(p.palletCode),
+      palletButton,
       code(p.batchCode),
       `${p.sku} · ${p.productName}`,
       date(p.productionDate) + ' / ' + date(p.expirationDate),
       String(p.cartonCount),
       String(p.unitCount),
       el('span', pStatusText, 'badge ' + pBadgeClass),
-      shortageSummary(p.receiptReconciliation)
+      shortageSummary(p.receiptReconciliation),
+      qr,
     ];
   })));
   appendReceiptSupplements(content, data.pallets);
   const reconciliation = el('section', null, 'panel');
   content.append(reconciliation);
   await showReplacementProgress(data, reconciliation);
+}
+
+async function openDispatchPallet(palletCode) {
+  const dialog = $('dispatch-pallet-dialog');
+  $('dispatch-pallet-title').textContent = palletCode;
+  $('dispatch-pallet-qr').href = palletLabelsUrl(palletCode);
+
+  const content = el('div');
+  const loading = el('p', 'Đang tải danh sách carton…', 'muted');
+  loading.setAttribute('role', 'status');
+  content.append(loading);
+  $('dispatch-pallet-content').replaceChildren(content);
+  if (!dialog.open) dialog.showModal();
+
+  try {
+    const { batch, sku, productName, cartons } = await api('/api/pallets/' + encodeURIComponent(palletCode) + '/manifest');
+    const info = el('div', null, 'detail-grid');
+    info.append(detail('Mã lô (BID)', batch.code), detail('SKU / Sản phẩm', sku + ' · ' + productName),
+      detail('Số carton', cartons.length));
+    content.replaceChildren(info, el('h3', 'Danh sách carton'),
+      table(['STT', 'Mã carton'], cartons.map((carton, index) => [index + 1, code(carton.code)])));
+  } catch (error) {
+    const message = el('p', 'Không tải được danh sách carton. ' + error.message, 'error');
+    message.setAttribute('role', 'alert');
+    content.replaceChildren(message);
+  }
 }
 
 async function showReplacementProgress(data, section) {
@@ -519,7 +554,7 @@ function renderBatch() {
   }
   section.append(table([...(packed ? ['Chọn'] : []), 'Pallet code', 'Carton', 'Sản phẩm', 'Trạng thái', 'Kho đích', 'Đối soát thiếu', 'QR'], view.pallets.map(row => {
     const p = row.pallet, actions = el('div', null, 'row-actions');
-    actions.append(button('Xem carton', () => chooseMapping(p.code)), link('In QR', '/api/pallets/' + encodeURIComponent(p.code) + '/labels'));
+    actions.append(button('Xem carton', () => chooseMapping(p.code)), link('In QR', palletLabelsUrl(p.code)));
     const cells = [code(p.code), row.cartonCount, row.unitCount, status[p.status], warehouseName(p.destinationWarehouseId),
       shortageSummary(row.receiptReconciliation), actions];
     if (!packed) return cells;
@@ -600,6 +635,7 @@ async function restoreBatchView() {
 if ($('close-batch')) $('close-batch').onclick = () => $('batch-dialog').close();
 if ($('close-serial')) $('close-serial').onclick = () => $('serial-dialog').close();
 if ($('close-dispatch')) $('close-dispatch').onclick = () => $('dispatch-dialog').close();
+if ($('close-dispatch-pallet')) $('close-dispatch-pallet').onclick = () => $('dispatch-pallet-dialog').close();
 if ($('serial-dialog')) $('serial-dialog').addEventListener('close', () => { serialView = null; });
 if ($('batch-dialog')) $('batch-dialog').addEventListener('close', () => { selected = ''; batchView = null; history.replaceState(null, '', location.pathname + location.search); });
 if ($('mapping-filter')) $('mapping-filter').onsubmit = e => { e.preventDefault(); run(async () => { mapping = { ...mapping, pallet: $('mapping-pallet').value, carton: '', search: $('mapping-search').value.trim(), page: 1 }; await loadMapping(); }); };
@@ -633,6 +669,7 @@ if ($('btn-deselect-all-pallets')) $('btn-deselect-all-pallets').onclick = () =>
 };
 
 if ($('dispatch-notes-search')) $('dispatch-notes-search').oninput = () => loadDispatchNotes(1);
+if ($('dispatch-notes-status')) $('dispatch-notes-status').onchange = () => loadDispatchNotes(1);
 if ($('btn-refresh-dispatches')) $('btn-refresh-dispatches').onclick = () => run(async () => {
   if (await loadDispatchNotes()) notice('Đã cập nhật sổ phiếu xuất kho nhà máy.');
 });
