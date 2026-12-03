@@ -14,13 +14,23 @@ public sealed record UpsertPackagingSpecRequest(Guid ProductId, int UnitsPerCart
 public sealed record SetLineSkusRequest(string ProductionLine, Guid[] ProductIds);
 public sealed record ProductionStandardsResponse(FactorySkuPackagingSpec[] PackagingSpecs, FactoryLineSkuRule[] LineRules);
 public sealed record FactoryBatchView(FactoryProductionBatch Batch, string Sku, string ProductName, FactoryPallet[] Pallets, int CartonCount, int UnitCount);
-public sealed record PalletManifest(FactoryPallet Pallet, FactoryProductionBatch Batch, string Sku, string ProductName, FactoryCarton[] Cartons);
+public sealed record PalletManifest(FactoryPallet Pallet, FactoryProductionBatch Batch, string Sku, string ProductName, FactoryCarton[] Cartons,
+    FactoryReplacementSource? Replacement = null);
+public sealed record FactoryReplacementSource(Guid OriginalDispatchId, Guid OriginalPalletId, Guid OriginalReceiptId, string DispatchCode);
+public sealed record FactoryReplacementDispatch(Guid Id, string Code, Guid OriginalPalletId, int CartonCount, string[] PalletCodes);
+public sealed record WarehouseReplacementReceipt(Guid ReceiptId, string ReceiptCode, string PalletCode, string[] ReceivedCodes);
+public sealed record WarehouseShortage(string PalletCode, string[] MissingCartonCodes, WarehouseReplacementReceipt[] Supplements,
+    string ReceiptCode, string ReceiptStatus);
+public sealed record FactoryReplacementProgress(Guid OriginalPalletId, string PalletCode, Guid ReceiptId, string ReceiptCode,
+    int InitialShortage, int Dispatched, int Received, int Outstanding, int AvailableToDispatch,
+    FactoryReplacementDispatch[] Dispatches, WarehouseReplacementReceipt[] Receipts);
+public sealed record FactoryReplacementOverview(Guid OriginalDispatchId, string OriginalDispatchCode, FactoryReplacementProgress[] Pallets);
 public sealed record SourceTrace(FactoryProductionBatch Batch, string Sku, FactoryPallet? Pallet, FactoryCarton? Carton,
     FactoryProductUnit? Unit, FactoryProductUnit[] Units, string[] CartonCodes, Guid[] DestinationWarehouseIds);
 public sealed record ReceiptAcknowledgement(Guid PalletId, Guid ReceiptDocumentId, Guid WarehouseId, DateTimeOffset ReceivedAt, string? ReceiptInspectionJson = null);
 public sealed record FscmUser(Guid Id, string Email, string FullName, string Role);
 public sealed record FscmSession(string AccessToken, DateTimeOffset AccessTokenExpiresAt, string RefreshToken, DateTimeOffset RefreshTokenExpiresAt, FscmUser User);
-public sealed record FscmProduct(Guid Id, string Sku, string Name, string Status);
+public sealed record FscmProduct(Guid Id, string Sku, string Name, string Status, int ShelfLifeHours = 0, DateTimeOffset? UpdatedAt = null);
 public sealed record FscmWarehouse(Guid Id, string Code, string Name, bool IsActive);
 public sealed record ProductPage(FscmProduct[] Items, int TotalCount, int Page, int PageSize);
 public sealed record LoginRequest(string Identifier, string Password);
@@ -66,7 +76,9 @@ public sealed record CreateDispatchNoteRequest(
     Guid[] PalletIds,
     string? VehicleNumber = null,
     string? DriverName = null,
-    string? Note = null
+    string? Note = null,
+    Guid? OriginalDispatchId = null,
+    Guid? OriginalPalletId = null
 );
 
 public sealed record FactoryDispatchNoteSummary(
@@ -86,6 +98,8 @@ public sealed record FactoryDispatchNoteSummary(
     string Status,
     string[] PalletCodes
 );
+
+public sealed record FactoryDispatchNotePage(FactoryDispatchNoteSummary[] Items, int Page, int PageSize, int TotalCount);
 
 public sealed record FactoryDispatchPalletItem(
     Guid PalletId,
@@ -112,6 +126,10 @@ public sealed record FactoryDispatchNoteDetail(
 public sealed class FactoryException(int status, string message) : Exception(message)
 {
     public int Status { get; } = status;
+    public int? CurrentShelfLifeHours { get; init; }
+    public bool IsFscmUnavailable { get; init; }
+    public static FactoryException FscmUnavailable() =>
+        new(503, "Chưa kết nối được FSCM. Thử lại khi kết nối được khôi phục.") { IsFscmUnavailable = true };
     public static FactoryException Validation(string message) => new(400, message);
     public static FactoryException NotFound(string message) => new(404, message);
     public static FactoryException Conflict(string message) => new(409, message);
