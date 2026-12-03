@@ -442,6 +442,33 @@ test('master data loads and saves a fixed SKU sync schedule', async () => {
   assert.deepEqual(JSON.parse(app.run('JSON.stringify(savedSchedule)')), {mode:'Daily', intervalMinutes:null, dailyTimes:['08:00','15:30']});
 });
 
+test('SKU sync history shows the failure and refreshes the linked retry without resetting schedule edits', async () => {
+  const app = await setup('', '/master-data');
+  app.run(`globalThis.retryPath = null;
+    const failure = { id: 'failed-run', status: 'Failed', startedAt: '2026-12-03T01:00:00Z',
+      finishedAt: '2026-12-03T01:00:04Z', error: 'FSCM từ chối khóa đồng bộ (HTTP 403).' };
+    const retry = { id: 'retry-run', retryOfId: failure.id, status: 'Succeeded',
+      startedAt: '2026-12-03T01:05:00Z', finishedAt: '2026-12-03T01:05:03Z', skuCount: 17 };
+    api = async (url, method) => {
+      if (method === 'POST') { retryPath = url; return retry; }
+      if (url === '/api/catalog/sync-schedule') return { lastRun: retryPath ? retry : failure };
+      return { items: retryPath ? [retry, failure] : [failure], page: 1, pageSize: 10, total: 12 };
+    };`);
+  app.nodes['sku-sync-minutes'].value = '35';
+  await app.nodes['open-sku-sync-history'].onclick();
+  const history = app.nodes['sku-sync-history-table'];
+  assert.equal(app.nodes['sku-sync-history'].open, true);
+  assert.equal(app.nodes['prev-sku-sync-history'].disabled, true);
+  assert.equal(app.nodes['next-sku-sync-history'].disabled, false);
+  assert.match(history.textContent, /Thất bại.*HTTP 403/);
+  assert.match(app.nodes['sku-sync-status'].textContent, /Lần chạy gần nhất: Thất bại/);
+  await find(history, 'Đồng bộ lại').onclick();
+  assert.equal(app.run('retryPath'), '/api/catalog/sync-history/failed-run/retry');
+  assert.match(history.textContent, /Chạy lại.*Thành công.*17.*failed-run/);
+  assert.match(app.nodes['sku-sync-status'].textContent, /Lần chạy gần nhất: Thành công/);
+  assert.equal(app.nodes['sku-sync-minutes'].value, '35');
+});
+
 test('factory can load SKU and packaging for production while FSCM warehouses are unavailable', async () => {
   const app = await setup();
   app.run(`api = async path => {

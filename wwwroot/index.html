@@ -6,7 +6,7 @@
     <title>Nhà máy · FSCM Traceability</title>
     <link rel="stylesheet" href="/app.css?v=factory-sku-sync-layout-1" />
     <script src="/reports.js?v=factory-reports-2" defer></script>
-    <script src="/app.js?v=factory-reports-1" defer></script>
+    <script src="/app.js?v=factory-sku-sync-history-1" defer></script>
   </head>
   <body>
     <header>
@@ -338,6 +338,23 @@
               <small id="sku-sync-times-hint">Nhập HH:mm, cách nhau bằng dấu phẩy.</small>
             </form>
             <p id="sku-sync-status" class="muted" role="status"></p>
+            <button type="button" id="open-sku-sync-history">Xem lịch sử đồng bộ</button>
+            <dialog id="sku-sync-history" class="dispatch-dialog" aria-labelledby="sku-sync-history-title">
+              <div class="dialog-header">
+                <h2 id="sku-sync-history-title">Lịch sử đồng bộ SKU</h2>
+                <div class="row-actions">
+                  <button type="button" id="refresh-sku-sync-history">Làm mới</button>
+                  <button type="button" id="close-sku-sync-history">Đóng</button>
+                </div>
+              </div>
+              <p id="sku-sync-history-status" class="muted" role="status"></p>
+              <div id="sku-sync-history-table"></div>
+              <div id="sku-sync-history-paging" class="row-actions" hidden>
+                <button type="button" id="prev-sku-sync-history">Trước</button>
+                <span id="sku-sync-history-page" class="muted"></span>
+                <button type="button" id="next-sku-sync-history">Sau</button>
+              </div>
+            </dialog>
           </div>
 
           <div class="master-block">

@@ -21,6 +21,12 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         var syncSchedule = model.Entity<Fscm.Traceability.Services.FactorySkuSyncSchedule>();
         syncSchedule.ToTable("FACTORY_SKU_SYNC_SCHEDULE");
         syncSchedule.Property(x => x.Id).ValueGeneratedNever();
+        var syncRun = model.Entity<FactorySkuSyncRun>();
+        syncRun.ToTable("FACTORY_SKU_SYNC_RUN");
+        syncRun.Property(x => x.Id).ValueGeneratedNever();
+        syncRun.HasIndex(x => new { x.StartedAt, x.Id });
+        syncRun.HasIndex(x => x.Status).IsUnique().HasFilter("\"Status\" = 'Running'");
+        syncRun.HasOne<FactorySkuSyncRun>().WithMany().HasForeignKey(x => x.RetryOfId).OnDelete(DeleteBehavior.Restrict);
         var b = model.Entity<FactoryProductionBatch>();
         b.ToTable("FACTORY_PRODUCTION_BATCH", t => {
             t.HasCheckConstraint("CK_FACTORY_BATCH_Dates", "\"ProductionDate\" < \"ExpirationDate\"");

@@ -447,6 +447,43 @@ namespace Fscm.Traceability.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Fscm.Traceability.Models.FactorySkuSyncRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RetryOfId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("SkuCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RetryOfId");
+
+                    b.HasIndex("Status")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'Running'");
+
+                    b.HasIndex("StartedAt", "Id");
+
+                    b.ToTable("FACTORY_SKU_SYNC_RUN", (string)null);
+                });
+
             modelBuilder.Entity("Fscm.Traceability.Services.FactorySkuSyncSchedule", b =>
                 {
                     b.Property<int>("Id")
@@ -527,6 +564,14 @@ namespace Fscm.Traceability.Migrations
                         .HasForeignKey("ReceivedPalletId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Fscm.Traceability.Models.FactorySkuSyncRun", b =>
+                {
+                    b.HasOne("Fscm.Traceability.Models.FactorySkuSyncRun", null)
+                        .WithMany()
+                        .HasForeignKey("RetryOfId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 #pragma warning restore 612, 618
         }

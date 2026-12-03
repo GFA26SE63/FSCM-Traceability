@@ -901,23 +901,108 @@ function updateSkuSyncFields() {
   $('sku-sync-times').required = daily;
 }
 
+const skuSyncStatuses = {
+  Running: { label: 'Đang chạy', badge: 'badge-info' },
+  Succeeded: { label: 'Thành công', badge: 'badge-success' },
+  Failed: { label: 'Thất bại', badge: 'badge-warning' }
+};
+let skuSyncHistoryPage = 1;
+
+function showSkuSyncStatus(schedule) {
+  const last = schedule.lastSyncedAt ? datetime(schedule.lastSyncedAt) : 'Chưa đồng bộ';
+  const next = schedule.nextRunAt ? datetime(schedule.nextRunAt) : '—';
+  const parts = [];
+  const attempt = schedule.lastRun;
+  if (attempt) {
+    const result = skuSyncStatuses[attempt.status].label;
+    parts.push(`Lần chạy gần nhất: ${result} lúc ${datetime(attempt.startedAt)}${attempt.error ? ' (' + attempt.error + ')' : ''}`);
+  }
+  parts.push(`Đồng bộ thành công gần nhất: ${last}`, `Lịch tiếp theo: ${next}`);
+  $('sku-sync-status').textContent = parts.join(' · ');
+}
+
 function showSkuSyncSchedule(schedule) {
   $('sku-sync-mode').value = schedule.mode;
   $('sku-sync-minutes').value = schedule.intervalMinutes ?? '';
   $('sku-sync-times').value = schedule.dailyTimes.join(', ');
   $('sku-sync-save').disabled = false;
-  const last = schedule.lastSyncedAt ? datetime(schedule.lastSyncedAt) : 'Chưa đồng bộ';
-  const next = schedule.nextRunAt ? datetime(schedule.nextRunAt) : '—';
-  $('sku-sync-status').textContent = `Đồng bộ thành công gần nhất: ${last} · Lịch tiếp theo: ${next}`;
+  showSkuSyncStatus(schedule);
   updateSkuSyncFields();
 }
 
-async function loadSkuSyncSchedule() {
+async function loadSkuSyncSchedule(updateForm = true) {
   try {
-    showSkuSyncSchedule(await api('/api/catalog/sync-schedule'));
+    const schedule = await api('/api/catalog/sync-schedule');
+    if (updateForm) showSkuSyncSchedule(schedule);
+    else showSkuSyncStatus(schedule);
   } catch (error) {
     $('sku-sync-status').textContent = error.message;
   }
+}
+
+async function loadSkuSyncHistory(page) {
+  const history = await api('/api/catalog/sync-history?page=' + page);
+  skuSyncHistoryPage = history.page;
+  const pageCount = Math.max(1, Math.ceil(history.total / history.pageSize));
+  $('sku-sync-history-paging').hidden = pageCount < 2;
+  $('sku-sync-history-page').textContent = `Trang ${history.page}/${pageCount}`;
+  $('prev-sku-sync-history').disabled = history.page <= 1;
+  $('next-sku-sync-history').disabled = history.page >= pageCount;
+  const rows = history.items.map(attempt => {
+    const outcome = skuSyncStatuses[attempt.status];
+    const details = el('details');
+    details.append(el('summary', attempt.error ? 'Xem lỗi' : 'Xem chi tiết'));
+    if (attempt.error) details.append(el('p', attempt.error));
+    details.append(el('p', 'Mã lượt '), code(attempt.id));
+    if (attempt.retryOfId) details.append(el('p', 'Chạy lại lượt '), code(attempt.retryOfId));
+    if (attempt.error) details.append(el('p'), button('Đồng bộ lại', () => retrySkuSync(attempt.id)));
+    const elapsedSeconds = attempt.finishedAt
+      ? Math.max(0, Math.floor((Date.parse(attempt.finishedAt) - Date.parse(attempt.startedAt)) / 1000))
+      : null;
+    const duration = elapsedSeconds === null ? '—' : elapsedSeconds === 0 ? 'Dưới 1 giây' : elapsedSeconds + ' giây';
+    return [datetime(attempt.startedAt), attempt.retryOfId ? 'Chạy lại' : 'Theo lịch',
+      el('span', outcome.label, 'badge ' + outcome.badge), duration,
+      attempt.skuCount ?? '—', details];
+  });
+  $('sku-sync-history-table').replaceChildren(rows.length
+    ? table(['Bắt đầu (giờ Việt Nam)', 'Kiểu chạy', 'Kết quả', 'Thời gian chạy', 'Số SKU đồng bộ', 'Chi tiết'], rows)
+    : el('p', 'Chưa ghi nhận lượt đồng bộ nào.', 'empty'));
+}
+
+async function refreshSkuSyncHistory(page, message = '') {
+  try {
+    await loadSkuSyncHistory(page);
+    $('sku-sync-history-status').textContent = message;
+  } catch (error) {
+    $('sku-sync-history-status').textContent = [message, error.message].filter(Boolean).join(' ');
+  }
+}
+
+async function retrySkuSync(id) {
+  $('sku-sync-history-status').textContent = 'Đang đồng bộ lại SKU…';
+  try {
+    const attempt = await api(`/api/catalog/sync-history/${id}/retry`, 'POST');
+    const message = attempt.status === 'Succeeded'
+      ? `Đồng bộ lại thành công. Đã đồng bộ ${attempt.skuCount} SKU.`
+      : `Đồng bộ lại thất bại. ${attempt.error}`;
+    await Promise.all([refreshSkuSyncHistory(1, message), loadSkuSyncSchedule(false)]);
+  } catch (error) {
+    $('sku-sync-history-status').textContent = error.message;
+  }
+}
+
+if ($('sku-sync-history')) {
+  $('open-sku-sync-history').onclick = () => run(async () => {
+    $('sku-sync-history').showModal();
+    $('sku-sync-history-status').textContent = 'Đang tải lịch sử đồng bộ…';
+    await Promise.all([refreshSkuSyncHistory(1), loadSkuSyncSchedule(false)]);
+  });
+  $('close-sku-sync-history').onclick = () => $('sku-sync-history').close();
+  $('refresh-sku-sync-history').onclick = () => run(async () => {
+    await Promise.all([refreshSkuSyncHistory(skuSyncHistoryPage), loadSkuSyncSchedule(false)]);
+  });
+  $('prev-sku-sync-history').onclick = () => run(() => refreshSkuSyncHistory(skuSyncHistoryPage - 1));
+  $('next-sku-sync-history').onclick = () => run(() => refreshSkuSyncHistory(skuSyncHistoryPage + 1));
 }
 
 if ($('sku-sync-form')) {
