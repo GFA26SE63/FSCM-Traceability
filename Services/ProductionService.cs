@@ -322,7 +322,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             throw FactoryException.Validation("Chọn ít nhất một pallet để lập phiếu xuất kho.");
         if (request.PalletIds.Distinct().Count() != request.PalletIds.Length)
             throw FactoryException.Validation("Danh sách pallet chọn không được trùng lặp.");
-        RequireTransport(request.VehicleNumber, request.DriverName);
+        if (request.Note?.Trim().Length > 200) throw FactoryException.Validation("Ghi chú xuất xưởng tối đa 200 ký tự.");
         string? splitHash = null;
         if (request.Split is { } split)
         {
@@ -340,6 +340,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             }
         }
 
+        var transport = await ResolveTransportAsync(request.VehicleId, request.DriverId, ct);
         var warehouse = await fscm.WarehouseAsync(request.DestinationWarehouseId, accessToken, ct);
         if (!warehouse.IsActive)
             throw FactoryException.Validation("Kho nhận hàng không hoạt động hoặc không tồn tại.");
@@ -413,8 +414,10 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             FactoryCode = factoryCode,
             DestinationWarehouseId = request.DestinationWarehouseId,
             DestinationWarehouseName = warehouse.Name,
-            VehicleNumber = string.IsNullOrWhiteSpace(request.VehicleNumber) ? null : request.VehicleNumber.Trim(),
-            DriverName = string.IsNullOrWhiteSpace(request.DriverName) ? null : request.DriverName.Trim(),
+            VehicleId = transport.Vehicle.Id,
+            DriverId = transport.Driver.Id,
+            VehicleNumber = transport.Vehicle.PlateNumber,
+            DriverName = transport.Driver.FullName,
             Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
             PalletCount = pallets.Length,
             CartonCount = totalCartons,
@@ -581,18 +584,8 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
         return new FactoryDispatchNoteDetail(note, items, status);
     }
 
-    /// <summary>Every dispatch (from the batch dialog or the PXN page) must name the vehicle and the driver.</summary>
-    public static void RequireTransport(string? vehicleNumber, string? driverName)
-    {
-        if (string.IsNullOrWhiteSpace(vehicleNumber) || vehicleNumber.Trim().Length > 50)
-            throw FactoryException.Validation("Nhập biển số xe vận chuyển (tối đa 50 ký tự).");
-        if (string.IsNullOrWhiteSpace(driverName) || driverName.Trim().Length > 100)
-            throw FactoryException.Validation("Nhập tên tài xế / người vận chuyển (tối đa 100 ký tự).");
-    }
-
     public Task<Guid> DispatchAsync(Guid batchId, Guid destination, string accessToken, CancellationToken ct, Guid[]? palletIds = null,
-        string? vehicleNumber = null, string? driverName = null, string? note = null) => Atomic(async () => {
-        RequireTransport(vehicleNumber, driverName);
+        Guid? vehicleId = null, Guid? driverId = null, string? note = null) => Atomic(async () => {
         if (note?.Trim().Length > 200) throw FactoryException.Validation("Ghi chú xuất xưởng tối đa 200 ký tự.");
         var warehouse = await fscm.WarehouseAsync(destination, accessToken, ct);
         if (!warehouse.IsActive)
@@ -605,6 +598,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
         if (pallets.Length == 0) throw FactoryException.NotFound("Không tìm thấy batch nhà máy.");
         if (pallets.All(x => x.Status != "Packed" && x.DestinationWarehouseId == destination)) return batchId;
         if (pallets.Any(x => x.Status != "Packed")) throw FactoryException.Conflict("Pallet đã phát hành; không đổi kho đích. Chỉ chọn pallet chưa xuất.");
+        var transport = await ResolveTransportAsync(vehicleId, driverId, ct);
 
         await EnsureProductionNotHeldAsync([batchId], ct);
         var batch = await source.Set<FactoryProductionBatch>().AsNoTracking().SingleAsync(b => b.Id == batchId, ct);
@@ -632,8 +626,10 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             FactoryCode = batch.FactoryCode,
             DestinationWarehouseId = destination,
             DestinationWarehouseName = warehouse.Name,
-            VehicleNumber = vehicleNumber!.Trim(),
-            DriverName = driverName!.Trim(),
+            VehicleId = transport.Vehicle.Id,
+            DriverId = transport.Driver.Id,
+            VehicleNumber = transport.Vehicle.PlateNumber,
+            DriverName = transport.Driver.FullName,
             Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
             PalletCount = pallets.Length,
             CartonCount = totalCartons,

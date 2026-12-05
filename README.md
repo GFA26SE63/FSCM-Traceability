@@ -71,7 +71,13 @@ Chạy migration một lần trước khi bật replica mới. Với schema hi�
 
 ## API
 
-- Giao diện quản trị: `/api/session/login`, `/api/session`, `/api/catalog/products`, `/api/catalog/warehouses`, `/api/batches`, `/api/batches/simulate`, `/api/batches/{id}/dispatch`, `/api/pallets/{code}/manifest`, in nhãn theo pallet/carton, `/api/trace`.
+- Giao diện quản trị: `/api/session/login`, `/api/session`, `/api/catalog/products`, `/api/catalog/warehouses`, `/api/transport`, `/api/batches`, `/api/batches/simulate`, `/api/batches/{id}/dispatch`, `/api/pallets/{code}/manifest`, in nhãn theo pallet/carton, `/api/trace`.
+
+### Danh mục vận chuyển nhà máy
+
+Admin khai báo xe và tài xế tại **Master Data → Danh mục xe & tài xế** trước khi xuất hàng. Có thể sửa thông tin hoặc chuyển sang **Ngừng sử dụng**; chỉ bản ghi đang hoạt động được chọn cho phiếu mới. Danh mục này thuộc nhà máy, tách khỏi đội xe do các kho FSCM quản lý.
+
+Các yêu cầu `POST /api/dispatches` (gồm xuất bù) và `POST /api/batches/{id}/dispatch` nhận `vehicleId` và `driverId` từ `GET /api/transport`, thay cho chuỗi nhập tay `vehicleNumber`/`driverName`. Phiếu đã phát hành lưu biển số và tên tài xế tại thời điểm xuất; thay đổi danh mục không đổi lịch sử. Phiếu cũ vẫn đọc/in được sau migration và không cần gán lại danh mục.
 - FSCM → traceability: `GET /api/integration/pallets/{code}/manifest`, `GET /api/integration/trace?code=...`, `POST /api/integration/receipts`; mọi request cần `X-Traceability-Key`.
 - Traceability → FSCM: đăng nhập/refresh/me và đọc catalog products/warehouses bằng token của người dùng. Không có browser CORS trực tiếp giữa hai app.
 - FSCM ghi snapshot manifest/tồn/phiếu/outbox trong một giao dịch ở DB kho. Worker gửi ACK qua HTTP và retry; replay không cộng tồn và không nhận lại pallet.

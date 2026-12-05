@@ -86,7 +86,7 @@ public sealed class Program
         {
             OnPrepareResponse = file =>
             {
-                if (file.File.Name is "app.js" or "reports.js" or "index.html")
+                if (file.File.Name is "app.js" or "transport.js" or "reports.js" or "index.html")
                     file.Context.Response.Headers.CacheControl = "no-cache";
             }
         });
@@ -113,6 +113,15 @@ public sealed class Program
         admin.MapGet("/reports/production", (DateOnly from, DateOnly to, string? line, FactoryReportService reports, CancellationToken ct) =>
             reports.ProductionAsync(from, to, line, ct));
         admin.MapGet("/standards", (ProductionService service, CancellationToken ct) => service.GetStandardsAsync(ct)).WithMetadata(offline);
+        admin.MapGet("/transport", (ProductionService service, CancellationToken ct) => service.TransportCatalogAsync(ct));
+        admin.MapPost("/transport/vehicles", (SaveFactoryVehicle request, HttpContext c, ProductionService service, CancellationToken ct) =>
+            service.SaveVehicleAsync(null, request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ct));
+        admin.MapPost("/transport/vehicles/{id:guid}", (Guid id, SaveFactoryVehicle request, HttpContext c, ProductionService service, CancellationToken ct) =>
+            service.SaveVehicleAsync(id, request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ct));
+        admin.MapPost("/transport/drivers", (SaveFactoryDriver request, HttpContext c, ProductionService service, CancellationToken ct) =>
+            service.SaveDriverAsync(null, request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ct));
+        admin.MapPost("/transport/drivers/{id:guid}", (Guid id, SaveFactoryDriver request, HttpContext c, ProductionService service, CancellationToken ct) =>
+            service.SaveDriverAsync(id, request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ct));
         admin.MapGet("/catalog/sync-schedule", (FactorySkuSyncScheduleService service, CancellationToken ct) => service.GetAsync(ct)).WithMetadata(offline);
         admin.MapPost("/catalog/sync-schedule", (SaveSkuSyncSchedule request, FactorySkuSyncScheduleService service, CancellationToken ct) =>
             service.SaveAsync(request, ct));
@@ -136,7 +145,7 @@ public sealed class Program
                 Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct, FactoryOfflineAccess.IsOffline(c)) }).WithMetadata(offline);
         admin.MapPost("/batches/{id:guid}/dispatch", async (Guid id, DispatchRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             new { id = await service.DispatchAsync(id, request.DestinationWarehouseId, await Token(c), ct, request.PalletIds,
-                request.VehicleNumber, request.DriverName, request.Note) });
+                request.VehicleId, request.DriverId, request.Note) });
         admin.MapGet("/pallets/ready", (ProductionService service, CancellationToken ct) => service.ReadyPalletsAsync(ct));
         admin.MapPost("/dispatches", async (CreateDispatchNoteRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.CreateDispatchNoteAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), c.User.Identity?.Name ?? "Admin", await Token(c), ct));
