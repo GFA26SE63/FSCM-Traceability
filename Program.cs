@@ -141,8 +141,8 @@ public sealed class Program
         admin.MapPost("/dispatches", async (CreateDispatchNoteRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.CreateDispatchNoteAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), c.User.Identity?.Name ?? "Admin", await Token(c), ct));
         admin.MapGet("/dispatches", (ProductionService service, CancellationToken ct) => service.ListDispatchNotesAsync(ct));
-        admin.MapGet("/dispatches/paged", (ProductionService service, CancellationToken ct, string? search, int page = 1, int pageSize = 10) =>
-            service.PageDispatchNotesAsync(search, page, pageSize, ct));
+        admin.MapGet("/dispatches/paged", (ProductionService service, CancellationToken ct, string? search, string? status, int page = 1, int pageSize = 10) =>
+            service.PageDispatchNotesAsync(search, status, page, pageSize, ct));
         admin.MapGet("/dispatches/{id:guid}", (Guid id, ProductionService service, CancellationToken ct) => service.DispatchNoteDetailAsync(id, ct));
         admin.MapGet("/dispatches/{id:guid}/replacements", async (Guid id, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.ReplacementOverviewAsync(id, await Token(c), ct));

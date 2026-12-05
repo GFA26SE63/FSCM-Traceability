@@ -1506,6 +1506,7 @@ input[readonly] {
   margin: 20px 0 8px;
 }
 .report-filters label[hidden], #reports [hidden] { display: none; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .report-filters input, .report-filters select, .report-chart-head select { width: 100%; min-width: 0; }
 #report-status:empty { display: none; }
 .report-totals {
@@ -1526,6 +1527,14 @@ input[readonly] {
 .report-stat strong { display: block; margin-top: 5px; color: #143a34; font-size: 22px; font-variant-numeric: tabular-nums; }
 .report-block { margin-top: 24px; padding-top: 16px; border-top: 1px solid #dce5e7; }
 .report-block h2 { margin-bottom: 8px; }
+
+.dispatch-pallet-dialog {
+  width: min(760px, 94vw);
+}
+.pallet-code-button {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
 .report-chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 18px; }
 .report-chart-head p { margin: 0 0 6px; }
 .report-chart-head label { width: min(100%, 280px); }

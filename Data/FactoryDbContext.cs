@@ -56,6 +56,8 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         var d = model.Entity<FactoryDispatchNote>();
         d.ToTable("FACTORY_DISPATCH_NOTE");
         d.HasKey(x => x.Id);
+        d.Property(x => x.SplitFromPalletCode).HasMaxLength(100);
+        d.Property(x => x.SplitRequestHash).HasMaxLength(64);
         d.Property(x => x.Code).HasMaxLength(80);
         d.HasIndex(x => x.Code).IsUnique();
         d.HasIndex(x => x.OriginalReceiptId);

@@ -2,10 +2,12 @@ let factoryReport = 'dispatches';
 let factoryReportRequest = 0;
 let productionTrend = null;
 let reportWarehouseCatalog;
+let reportExport;
 const reportNumber = new Intl.NumberFormat('vi-VN');
 const reportVietnamDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' });
 const reportColors = ['#087d69', '#2b5ba1', '#a34724', '#774794', '#86630b'];
 const dayMilliseconds = 86_400_000;
+const reportPageSize = 10;
 
 function initializeFactoryReports() {
   const parts = Object.fromEntries(reportVietnamDate.formatToParts(new Date()).map(({ type, value }) => [type, value]));
@@ -14,6 +16,7 @@ function initializeFactoryReports() {
   $('report-tab-dispatches').onclick = () => switchFactoryReport('dispatches');
   $('report-tab-production').onclick = () => switchFactoryReport('production');
   $('report-filters').onsubmit = event => { event.preventDefault(); loadFactoryReport(); };
+  $('report-export').onclick = exportFactoryReport;
   $('report-chart-sku').onchange = drawProductionTrend;
   if (typeof ResizeObserver !== 'undefined') {
     const observer = new ResizeObserver(drawProductionTrend);
@@ -44,6 +47,8 @@ async function loadFactoryReport() {
   const feedback = $('report-status');
   const production = kind === 'production';
   productionTrend = null;
+  reportExport = null;
+  $('report-export').disabled = true;
   $('report-totals').replaceChildren();
   for (const id of ['report-trend', 'report-line-summary', 'report-detail']) $(id).hidden = true;
   feedback.className = '';
@@ -54,7 +59,9 @@ async function loadFactoryReport() {
   }
 
   const params = new URLSearchParams({ from, to });
-  const filter = production ? $('report-line').value : $('report-warehouse').value;
+  const selector = $(production ? 'report-line' : 'report-warehouse');
+  const filter = selector.value;
+  const filterLabel = selector.selectedOptions?.[0]?.textContent || filter;
   if (filter) params.set(production ? 'line' : 'warehouseId', filter);
   feedback.textContent = 'Đang tải báo cáo…';
   try {
@@ -63,12 +70,35 @@ async function loadFactoryReport() {
       production ? undefined : loadReportWarehouseCatalog(),
     ]);
     if (request !== factoryReportRequest) return;
-    if (production) renderProductionReport(data, from, to);
-    else renderDispatchReport(data, dispatchWarehouseNames(data.warehouses, catalog), filter);
-    const hasRows = production ? data.length > 0 : data.rows.length > 0;
+    const names = production ? null : dispatchWarehouseNames(data.warehouses, catalog);
+    const sheets = production ? renderProductionReport(data, from, to) : renderDispatchReport(data, names, filter);
+    const rows = production ? data : data.rows;
+    const hasRows = rows.length > 0;
+    if (hasRows) {
+      const measures = production ? productionMeasures : quantityMeasures;
+      const scope = production ? (filter || 'Tất cả line') : (filter ? names.get(filter) || filterLabel : 'Tất cả kho');
+      const summary = [['Từ ngày', date(from)], ['Đến ngày', date(to)], [production ? 'Dây chuyền' : 'Kho nhận', scope], [], ...reportTotals(rows, measures)];
+      reportExport = {
+        filename: `bao-cao-${production ? 'san-xuat' : 'xuat-den-kho'}-${from}_${to}.xlsx`,
+        sheets: [['Tổng hợp', summary], ...sheets],
+      };
+      $('report-export').disabled = false;
+    }
     feedback.textContent = hasRows ? '' : 'Không có dữ liệu trong khoảng ngày và bộ lọc đã chọn.';
   } catch (error) {
     if (request !== factoryReportRequest) return;
+    feedback.className = 'error';
+    feedback.textContent = error.message;
+  }
+}
+
+function exportFactoryReport() {
+  if (!reportExport) return;
+  const { filename, sheets } = reportExport;
+  try {
+    downloadReportWorkbook(filename, sheets);
+  } catch (error) {
+    const feedback = $('report-status');
     feedback.className = 'error';
     feedback.textContent = error.message;
   }
@@ -89,10 +119,14 @@ function dispatchWarehouseNames(warehouses, catalog) {
   return names;
 }
 
+function reportTotals(rows, measures) {
+  return measures.map(([label, key]) => [label, rows.reduce((sum, row) => sum + row[key], 0)]);
+}
+
 function showReportTotals(rows, measures) {
-  const metrics = measures.map(([label, key]) => {
+  const metrics = reportTotals(rows, measures).map(([label, total]) => {
     const metric = el('div', label, 'report-stat');
-    metric.append(el('strong', reportNumber.format(rows.reduce((sum, row) => sum + row[key], 0))));
+    metric.append(el('strong', reportNumber.format(total)));
     return metric;
   });
   $('report-totals').replaceChildren(...metrics);
@@ -100,7 +134,46 @@ function showReportTotals(rows, measures) {
 
 const quantityMeasures = [['Pallet', 'palletCount'], ['Carton', 'cartonCount'], ['Thành phẩm', 'unitCount']];
 const productionMeasures = [['Lô sản xuất', 'batchCount'], ...quantityMeasures];
-const reportCells = (row, measures) => measures.map(([, key]) => reportNumber.format(row[key]));
+const reportCells = (row, measures) => measures.map(([, key]) => row[key]);
+
+function renderReportTable(id, title, headers, rows) {
+  const container = $(id);
+  const pager = $(id + '-pager');
+  const sheet = [title, [headers, ...rows]];
+  const makeTable = pageRows => table(headers, pageRows.map(row => row.map(cell =>
+    typeof cell === 'number' ? reportNumber.format(cell) : cell)));
+  const pages = Math.ceil(rows.length / reportPageSize);
+  pager.hidden = pages <= 1;
+  if (pager.hidden) {
+    pager.replaceChildren();
+    container.replaceChildren(makeTable(rows));
+    return sheet;
+  }
+
+  let page = 1;
+  const summary = el('span');
+  summary.setAttribute('aria-live', 'polite');
+  const previous = el('button', 'Trang trước', 'btn-sm');
+  const next = el('button', 'Trang sau', 'btn-sm');
+  previous.type = next.type = 'button';
+  previous.onclick = () => showPage(page - 1);
+  next.onclick = () => showPage(page + 1);
+  const controls = el('div', null, 'pager-buttons');
+  controls.append(previous, next);
+  pager.replaceChildren(summary, controls);
+
+  function showPage(number) {
+    page = number;
+    const offset = (page - 1) * reportPageSize;
+    container.replaceChildren(makeTable(rows.slice(offset, offset + reportPageSize)));
+    summary.textContent = `${reportNumber.format(rows.length)} dòng · Trang ${page}/${pages}`;
+    previous.disabled = page === 1;
+    next.disabled = page === pages;
+  }
+
+  showPage(1);
+  return sheet;
+}
 
 function renderDispatchReport(data, names, selected) {
   const warehouseSelect = $('report-warehouse');
@@ -110,9 +183,10 @@ function renderDispatchReport(data, names, selected) {
   showReportTotals(data.rows, quantityMeasures);
   $('report-detail-title').textContent = 'Chi tiết theo ngày và kho nhận';
   $('report-detail-note').textContent = 'Số lượng tại thời điểm xuất xưởng, kể cả pallet đã được kho xử lý nhận.';
-  $('report-rows').replaceChildren(table(['Ngày xuất', 'Kho nhận', ...quantityMeasures.map(([label]) => label)],
-    data.rows.map(row => [date(row.dispatchDate), names.get(row.warehouseId) || row.warehouseId, ...reportCells(row, quantityMeasures)])));
+  const detail = renderReportTable('report-rows', 'Theo ngày và kho nhận', ['Ngày xuất', 'Kho nhận', ...quantityMeasures.map(([label]) => label)],
+    data.rows.map(row => [date(row.dispatchDate), names.get(row.warehouseId) || row.warehouseId, ...reportCells(row, quantityMeasures)]));
   $('report-detail').hidden = false;
+  return [detail];
 }
 
 function renderProductionReport(rows, from, to) {
@@ -135,13 +209,13 @@ function renderProductionReport(rows, from, to) {
   }
 
   const columns = productionMeasures.map(([label]) => label);
-  $('report-line-rows').replaceChildren(table(['Ngày sản xuất', 'Line', ...columns],
-    [...dailyLines.values()].map(row => [date(row.productionDate), row.productionLine, ...reportCells(row, productionMeasures)])));
+  const lineSummary = renderReportTable('report-line-rows', 'Theo ngày và line', ['Ngày sản xuất', 'Line', ...columns],
+    [...dailyLines.values()].map(row => [date(row.productionDate), row.productionLine, ...reportCells(row, productionMeasures)]));
   $('report-line-summary').hidden = rows.length === 0;
   $('report-detail-title').textContent = 'Chi tiết sản xuất theo SKU';
   $('report-detail-note').textContent = 'Sản lượng tính theo ngày sản xuất ghi trên lô, gồm hàng đã đóng, đã xuất và đã có kết quả nhận tại kho.';
-  $('report-rows').replaceChildren(table(['Ngày sản xuất', 'Line', 'SKU', 'Sản phẩm', ...columns],
-    rows.map(row => [date(row.productionDate), row.productionLine, row.sku, row.productName, ...reportCells(row, productionMeasures)])));
+  const detail = renderReportTable('report-rows', 'Chi tiết theo SKU', ['Ngày sản xuất', 'Line', 'SKU', 'Sản phẩm', ...columns],
+    rows.map(row => [date(row.productionDate), row.productionLine, row.sku, row.productName, ...reportCells(row, productionMeasures)]));
   $('report-detail').hidden = false;
   if (!rows.length) return;
 
@@ -157,6 +231,7 @@ function renderProductionReport(rows, from, to) {
   selector.value = skus.has(previous) ? previous : '';
   $('report-trend').hidden = false;
   drawProductionTrend();
+  return [lineSummary, detail];
 }
 
 function drawProductionTrend() {

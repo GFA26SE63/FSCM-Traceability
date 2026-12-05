@@ -104,6 +104,7 @@ function badge(statusKey) {
   const meta = dispatchStatusMap[statusKey] || { text: statusKey || '—', badge: 'badge-info' };
   return el('span', meta.text, 'badge ' + meta.badge);
 }
+function palletLabelsUrl(palletCode) { return '/api/pallets/' + encodeURIComponent(palletCode) + '/labels'; }
 function batchLabelUrl(id, cartons = false) { return '/api/batches/' + encodeURIComponent(id) + '/labels' + (cartons ? '?cartons=true' : ''); }
 function batchActions(id) { const actions = el('div', null, 'row-actions'); actions.append(button('Xem chi tiết', () => openBatch(id)), link('In QR lô', batchLabelUrl(id))); return actions; }
 function warehouseName(id) { return warehouses.find(w => w.id === id)?.name || 'Chưa phát hành'; }
@@ -186,7 +187,7 @@ function renderReadyPallets() {
       renderReadyPallets();
     };
     const actions = el('div', null, 'row-actions');
-    actions.append(link('In QR pallet', '/api/pallets/' + encodeURIComponent(p.palletCode) + '/labels'));
+    actions.append(link('In QR pallet', palletLabelsUrl(p.palletCode)));
     return [
       chk,
       code(p.palletCode),
@@ -205,8 +206,10 @@ async function loadDispatchNotes(page = dispatchPage) {
   if (!$('dispatch-notes-table')) return;
   const request = ++dispatchRequest;
   const search = $('dispatch-notes-search').value.trim();
+  const status = $('dispatch-notes-status').value;
   const params = new URLSearchParams({ page: String(page), pageSize: String(DISPATCH_PAGE_SIZE) });
   if (search) params.set('search', search);
+  if (status) params.set('status', status);
   const pager = $('dispatch-notes-pager');
   pager.inert = true;
   try {
@@ -231,7 +234,8 @@ async function loadDispatchNotes(page = dispatchPage) {
 function renderDispatchNotes() {
   if (!$('dispatch-notes-table')) return;
   if (!dispatchNotes.length) {
-    const message = $('dispatch-notes-search').value.trim() ? 'Không tìm thấy phiếu xuất phù hợp.' : 'Chưa có phiếu xuất.';
+    const filtered = $('dispatch-notes-search').value.trim() || $('dispatch-notes-status').value;
+    const message = filtered ? 'Không tìm thấy phiếu xuất phù hợp.' : 'Chưa có phiếu xuất.';
     $('dispatch-notes-table').replaceChildren(el('p', message, 'muted'));
   } else $('dispatch-notes-table').replaceChildren(table(['Mã phiếu xuất', 'Thời gian xuất xưởng', 'Kho tiếp nhận', 'Xe / Tài xế', 'Số lượng', 'Trạng thái', 'Thao tác'], dispatchNotes.map(n => {
     const actions = el('div', null, 'row-actions');
@@ -283,29 +287,66 @@ async function openDispatchNote(id) {
     detail('Người lập phiếu', n.createdByName || 'Admin')
   );
   if (n.note) grid.append(detail('Ghi chú xuất kho', n.note));
+  if (n.splitFromPalletCode) grid.append(
+    detail('Pallet nguồn', code(n.splitFromPalletCode)),
+    link('In lại tem pallet nguồn', palletLabelsUrl(n.splitFromPalletCode))
+  );
 
   const content = $('dispatch-detail-content');
   content.replaceChildren(grid, el('h3', 'Danh sách pallet xuất kho trong phiếu'));
 
-  content.append(table(['STT', 'Mã Pallet', 'Mã Lô (BID)', 'SKU · Sản phẩm', 'NSX / HSD', 'Thùng', 'SP', 'Trạng thái tại kho', 'Đối soát thiếu'], data.pallets.map((p, idx) => {
+  content.append(table(['STT', 'Mã Pallet', 'Mã Lô (BID)', 'SKU · Sản phẩm', 'NSX / HSD', 'Thùng', 'SP', 'Trạng thái tại kho', 'Đối soát thiếu', 'QR'], data.pallets.map((p, idx) => {
     const pStatusText = p.status === 'Received' ? 'Đã nhận kho' : 'Đang vận chuyển';
     const pBadgeClass = p.status === 'Received' ? 'badge-success' : 'badge-warning';
+    const palletButton = el('button', p.palletCode, 'btn-sm pallet-code-button');
+    palletButton.type = 'button';
+    palletButton.setAttribute('aria-label', 'Xem carton của pallet ' + p.palletCode);
+    palletButton.onclick = () => openDispatchPallet(p.palletCode);
+    const qr = link('Generate QR', palletLabelsUrl(p.palletCode));
+    qr.setAttribute('aria-label', 'Generate QR cho pallet ' + p.palletCode);
     return [
       String(idx + 1),
-      code(p.palletCode),
+      palletButton,
       code(p.batchCode),
       `${p.sku} · ${p.productName}`,
       date(p.productionDate) + ' / ' + date(p.expirationDate),
       String(p.cartonCount),
       String(p.unitCount),
       el('span', pStatusText, 'badge ' + pBadgeClass),
-      shortageSummary(p.receiptReconciliation)
+      shortageSummary(p.receiptReconciliation),
+      qr,
     ];
   })));
   appendReceiptSupplements(content, data.pallets);
   const reconciliation = el('section', null, 'panel');
   content.append(reconciliation);
   await showReplacementProgress(data, reconciliation);
+}
+
+async function openDispatchPallet(palletCode) {
+  const dialog = $('dispatch-pallet-dialog');
+  $('dispatch-pallet-title').textContent = palletCode;
+  $('dispatch-pallet-qr').href = palletLabelsUrl(palletCode);
+
+  const content = el('div');
+  const loading = el('p', 'Đang tải danh sách carton…', 'muted');
+  loading.setAttribute('role', 'status');
+  content.append(loading);
+  $('dispatch-pallet-content').replaceChildren(content);
+  if (!dialog.open) dialog.showModal();
+
+  try {
+    const { batch, sku, productName, cartons } = await api('/api/pallets/' + encodeURIComponent(palletCode) + '/manifest');
+    const info = el('div', null, 'detail-grid');
+    info.append(detail('Mã lô (BID)', batch.code), detail('SKU / Sản phẩm', sku + ' · ' + productName),
+      detail('Số carton', cartons.length));
+    content.replaceChildren(info, el('h3', 'Danh sách carton'),
+      table(['STT', 'Mã carton'], cartons.map((carton, index) => [index + 1, code(carton.code)])));
+  } catch (error) {
+    const message = el('p', 'Không tải được danh sách carton. ' + error.message, 'error');
+    message.setAttribute('role', 'alert');
+    content.replaceChildren(message);
+  }
 }
 
 async function showReplacementProgress(data, section) {
@@ -323,7 +364,7 @@ async function showReplacementProgress(data, section) {
     for (const row of rows) {
       const group = el('div');
       group.append(el('h4', row.palletCode + ' · PNK gốc ' + row.receiptCode));
-      group.append(el('p', `Thiếu ban đầu: ${row.initialShortage} · Đã xuất bù: ${row.dispatched} · Kho đã nhập bổ sung: ${row.received} · Còn thiếu: ${row.outstanding} thùng`));
+      group.append(el('p', `Cần bù ban đầu: ${row.initialShortage} · Đã xuất bù: ${row.dispatched} · Kho đã nhập bổ sung: ${row.received} · Còn cần bù: ${row.outstanding} thùng`));
       if (row.outstanding > 0) group.append(el('p', `Có thể xuất bù thêm: ${row.availableToDispatch} thùng`, 'muted'));
       if (row.dispatches.length) {
         group.append(table(['PXN bù', 'Đã xuất (thùng)', 'Kho đã nhận (thùng)', 'PNK bổ sung'], row.dispatches.map(note => {
@@ -346,21 +387,44 @@ async function showReplacementProgress(data, section) {
 
 async function showReplacementForm(note, row, originalPallet, group) {
   if (group.querySelector('form')) return;
-  const candidates = (await api('/api/pallets/ready')).filter(p => p.sku === originalPallet.sku && p.cartonCount <= row.availableToDispatch);
+  const ready = (await api('/api/pallets/ready')).filter(p => p.sku === originalPallet.sku && p.cartonCount > 0);
+  const candidates = ready.filter(p => p.cartonCount <= row.availableToDispatch);
   const form = el('form', null, 'dispatch-form');
   form.append(el('p', `Kho nhận: ${note.destinationWarehouseName} · Có thể xuất thêm ${row.availableToDispatch} thùng`));
-  if (!candidates.length) {
-    form.append(el('p', 'Chưa có pallet đã đóng phù hợp với số thùng còn có thể xuất bù.'));
-    group.append(form);
-    return;
-  }
-  form.append(table(['Chọn', 'Pallet bù', 'Lô', 'Thùng'], candidates.map(p => {
+  const mode = el('select');
+  mode.append(new Option('Xuất nguyên pallet', 'whole'), new Option('Soạn pallet bù theo CID', 'split'));
+  mode.value = candidates.length ? 'whole' : 'split';
+  const modeLabel = el('label', 'Cách chuẩn bị pallet');
+  modeLabel.append(mode);
+  const wholeFields = table(['Chọn', 'Pallet bù', 'Lô', 'Thùng'], candidates.map(p => {
     const checkbox = el('input');
     checkbox.type = 'checkbox';
     checkbox.value = p.palletId;
     checkbox.setAttribute('aria-label', 'Chọn pallet ' + p.palletCode);
     return [checkbox, code(p.palletCode), code(p.batchCode), String(p.cartonCount)];
-  })));
+  }));
+  const sourcePallet = el('input'), cartons = el('textarea'), sourceOptions = el('datalist');
+  sourceOptions.id = 'replacement-source-' + row.originalPalletId;
+  sourcePallet.setAttribute('list', sourceOptions.id);
+  sourcePallet.autocomplete = 'off';
+  sourcePallet.maxLength = 100;
+  sourceOptions.append(...ready.filter(p => p.cartonCount > 1).map(p => new Option(`${p.cartonCount} thùng · ${p.batchCode}`, p.palletCode)));
+  cartons.rows = 3;
+  cartons.placeholder = 'Quét hoặc nhập từng CID';
+  const sourceLabel = el('label', 'PID pallet nguồn chưa xuất'), cartonLabel = el('label', 'CID chuyển sang pallet bù');
+  sourceLabel.append(sourcePallet, sourceOptions);
+  cartonLabel.append(cartons);
+  const splitFields = el('div', null, 'dispatch-form');
+  splitFields.append(sourceLabel, cartonLabel, el('p', 'Quét đúng các thùng chuyển. In tem PID mới sau khi phát hành.'));
+  const updateMode = () => {
+    const split = mode.value === 'split';
+    wholeFields.hidden = split;
+    splitFields.hidden = !split;
+    sourcePallet.required = cartons.required = split;
+  };
+  mode.onchange = updateMode;
+  updateMode();
+  form.append(modeLabel, wholeFields, splitFields);
   const vehicle = el('input'), driver = el('input');
   vehicle.required = driver.required = true;
   vehicle.maxLength = 50;
@@ -374,18 +438,29 @@ async function showReplacementForm(note, row, originalPallet, group) {
   cancel.type = 'button';
   cancel.onclick = () => form.remove();
   form.append(vehicleLabel, driverLabel, submit, cancel);
+  let operation;
   form.onsubmit = event => {
     event.preventDefault();
     void run(async () => {
-      const palletIds = Array.from(form.querySelectorAll('input:checked'), input => input.value);
-      const cartons = candidates.filter(p => palletIds.includes(p.palletId)).reduce((sum, p) => sum + p.cartonCount, 0);
-      if (!cartons || cartons > row.availableToDispatch) throw new Error('Chọn pallet có tổng số thùng trong phạm vi còn thiếu.');
-      const replacement = await api('/api/dispatches', 'POST', {
+      const split = mode.value === 'split';
+      const palletIds = split ? [] : Array.from(wholeFields.querySelectorAll('input:checked'), input => input.value);
+      const cartonCodes = split ? cartons.value.trim().split(/[\s,;]+/).filter(Boolean).map(code => code.toUpperCase()).sort() : [];
+      const count = split ? cartonCodes.length : candidates.filter(p => palletIds.includes(p.palletId)).reduce((sum, p) => sum + p.cartonCount, 0);
+      if (!count || count > row.availableToDispatch) throw new Error('Số thùng xuất bù phải nằm trong phạm vi còn cần bù.');
+      if (new Set(cartonCodes).size !== cartonCodes.length) throw new Error('Có CID bị quét trùng.');
+      const request = {
         destinationWarehouseId: note.destinationWarehouseId, palletIds,
         vehicleNumber: vehicle.value.trim(), driverName: driver.value.trim(),
         originalDispatchId: note.id, originalPalletId: row.originalPalletId,
         note: `Giao bù ${note.code} · ${row.receiptCode}`
-      });
+      };
+      if (split) {
+        const sourcePalletCode = sourcePallet.value.trim().toUpperCase();
+        const signature = JSON.stringify({ request, sourcePalletCode, cartonCodes });
+        if (operation?.signature !== signature) operation = { signature, requestId: crypto.randomUUID() };
+        request.split = { requestId: operation.requestId, sourcePalletCode, cartonCodes };
+      }
+      const replacement = await api('/api/dispatches', 'POST', request);
       await loadDispatchNotes();
       await openDispatchNote(replacement.id);
       notice('Đã phát hành phiếu xuất bù ' + replacement.code + '.');
@@ -409,7 +484,7 @@ function appendReceiptSupplements(section, pallets) {
   }
   if (supplements.size === 0) return;
   section.append(el('h3', 'Lịch sử nhận bổ sung'), table(
-    ['Phiếu nhập bổ sung', 'Ngày nhận', 'Pallet thiếu', 'Pallet thực nhận', 'Tem thực nhận', 'Tem thiếu đã bù'],
+    ['Phiếu nhập bổ sung', 'Ngày nhận', 'Pallet gốc', 'Pallet thực nhận', 'Tem thực nhận', 'Tem thiếu hoặc hỏng đã bù'],
     [...supplements.values()].map(receipt => [
       code(receipt.receiptCode), datetime(receipt.receivedAt), code(receipt.originalPalletCode), code(receipt.receivedPalletCode),
       receipt.receivedCartonCodes.join(', '), receipt.coveredCartonCodes.join(', '),
@@ -479,7 +554,7 @@ function renderBatch() {
   }
   section.append(table([...(packed ? ['Chọn'] : []), 'Pallet code', 'Carton', 'Sản phẩm', 'Trạng thái', 'Kho đích', 'Đối soát thiếu', 'QR'], view.pallets.map(row => {
     const p = row.pallet, actions = el('div', null, 'row-actions');
-    actions.append(button('Xem carton', () => chooseMapping(p.code)), link('In QR', '/api/pallets/' + encodeURIComponent(p.code) + '/labels'));
+    actions.append(button('Xem carton', () => chooseMapping(p.code)), link('In QR', palletLabelsUrl(p.code)));
     const cells = [code(p.code), row.cartonCount, row.unitCount, status[p.status], warehouseName(p.destinationWarehouseId),
       shortageSummary(row.receiptReconciliation), actions];
     if (!packed) return cells;
@@ -560,6 +635,7 @@ async function restoreBatchView() {
 if ($('close-batch')) $('close-batch').onclick = () => $('batch-dialog').close();
 if ($('close-serial')) $('close-serial').onclick = () => $('serial-dialog').close();
 if ($('close-dispatch')) $('close-dispatch').onclick = () => $('dispatch-dialog').close();
+if ($('close-dispatch-pallet')) $('close-dispatch-pallet').onclick = () => $('dispatch-pallet-dialog').close();
 if ($('serial-dialog')) $('serial-dialog').addEventListener('close', () => { serialView = null; });
 if ($('batch-dialog')) $('batch-dialog').addEventListener('close', () => { selected = ''; batchView = null; history.replaceState(null, '', location.pathname + location.search); });
 if ($('mapping-filter')) $('mapping-filter').onsubmit = e => { e.preventDefault(); run(async () => { mapping = { ...mapping, pallet: $('mapping-pallet').value, carton: '', search: $('mapping-search').value.trim(), page: 1 }; await loadMapping(); }); };
@@ -593,6 +669,7 @@ if ($('btn-deselect-all-pallets')) $('btn-deselect-all-pallets').onclick = () =>
 };
 
 if ($('dispatch-notes-search')) $('dispatch-notes-search').oninput = () => loadDispatchNotes(1);
+if ($('dispatch-notes-status')) $('dispatch-notes-status').onchange = () => loadDispatchNotes(1);
 if ($('btn-refresh-dispatches')) $('btn-refresh-dispatches').onclick = () => run(async () => {
   if (await loadDispatchNotes()) notice('Đã cập nhật sổ phiếu xuất kho nhà máy.');
 });

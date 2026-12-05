@@ -113,6 +113,87 @@ test('factory reports apply date, warehouse and line filters and show the return
   assert.equal(app.nodes['report-trend'].hidden, false);
 });
 
+test('factory report tables paginate independently and reset when the report is rendered again', async () => {
+  const app = await setup('', '/reports');
+  await app.run('initializeFactoryReports()');
+  const rows = Array.from({ length: 12 }, (_, index) => ({
+    productionDate: `2026-11-${String(25 - index).padStart(2, '0')}`,
+    productionLine: 'A', sku: `SKU-${index + 1}`, productName: 'Sữa',
+    batchCount: 1, palletCount: 2, cartonCount: 20, unitCount: 240,
+  }));
+  app.context.productionRows = rows;
+  app.context.dispatchRows = rows.map(row => ({ ...row, dispatchDate: row.productionDate, warehouseId: 'warehouse' }));
+  const detail = app.nodes['report-rows'];
+  const detailPager = app.nodes['report-rows-pager'];
+  const line = app.nodes['report-line-rows'];
+  const linePager = app.nodes['report-line-rows-pager'];
+  app.run("renderDispatchReport({ rows: dispatchRows }, new Map([['warehouse', 'Kho Bình Tân']]), '')");
+  assert.match(detailPager.textContent, /12 dòng · Trang 1\/2/);
+  assert.doesNotMatch(detail.textContent, /14\/11\/2026/);
+  find(detailPager, 'Trang sau').onclick();
+  assert.match(detail.textContent, /14\/11\/2026/);
+  assert.equal(find(detailPager, 'Trang sau').disabled, true);
+
+  const productionSheets = app.run("renderProductionReport(productionRows, '2026-11-01', '2026-11-30')");
+  assert.equal(productionSheets[0][1].length, 13);
+  assert.equal(productionSheets[1][1].at(-1)[2], 'SKU-12');
+  assert.equal(productionSheets[1][1].at(-1).at(-1), 240);
+  const totals = app.nodes['report-totals'].textContent;
+  const legend = app.nodes['report-chart-legend'].textContent;
+  assert.match(detailPager.textContent, /Trang 1\/2/);
+  assert.doesNotMatch(detail.textContent, /SKU-12/);
+  find(detailPager, 'Trang sau').onclick();
+  assert.match(detail.textContent, /SKU-12/);
+  assert.match(line.textContent, /25\/11\/2026/);
+  assert.match(linePager.textContent, /Trang 1\/2/);
+  find(linePager, 'Trang sau').onclick();
+  assert.match(line.textContent, /14\/11\/2026/);
+  assert.match(detailPager.textContent, /Trang 2\/2/);
+  find(linePager, 'Trang trước').onclick();
+  assert.match(line.textContent, /25\/11\/2026/);
+  assert.equal(app.nodes['report-totals'].textContent, totals);
+  assert.equal(app.nodes['report-chart-legend'].textContent, legend);
+
+  app.run("renderProductionReport(productionRows.slice(0, 1), '2026-11-01', '2026-11-30')");
+  assert.equal(detailPager.hidden, true);
+  assert.equal(linePager.hidden, true);
+  assert.match(detail.textContent, /SKU-1/);
+});
+
+test('factory report export uses the last loaded tab and filters and clears on invalid input', async () => {
+  const app = await setup('', '/reports');
+  const downloads = [];
+  app.context.downloadReportWorkbook = (filename, sheets) => downloads.push({ filename, sheets });
+  await app.run('initializeFactoryReports()');
+  app.nodes['report-from'].value = '2026-11-01';
+  app.nodes['report-to'].value = '2026-11-30';
+  app.nodes['report-warehouse'].value = 'warehouse';
+  await app.run('loadFactoryReport()');
+  const exportButton = app.nodes['report-export'];
+  assert.equal(exportButton.disabled, false);
+  exportButton.onclick();
+  assert.equal(downloads[0].filename, 'bao-cao-xuat-den-kho-2026-11-01_2026-11-30.xlsx');
+  assert.equal(downloads[0].sheets[0][1][2][1], 'Kho Bình Tân');
+  assert.equal(downloads[0].sheets[1][1][1].at(-1), 240);
+
+  app.nodes['report-line'].value = 'A';
+  const loading = app.run("switchFactoryReport('production')");
+  assert.equal(exportButton.disabled, true);
+  exportButton.onclick();
+  assert.equal(downloads.length, 1);
+  await loading;
+  exportButton.onclick();
+  assert.equal(downloads[1].sheets[0][1][2][1], 'A');
+  assert.equal(downloads[1].sheets[1][0], 'Theo ngày và line');
+  assert.equal(downloads[1].sheets[2][1][1][2], 'SKU001');
+
+  app.nodes['report-from'].value = '';
+  await app.run('loadFactoryReport()');
+  assert.equal(exportButton.disabled, true);
+  exportButton.onclick();
+  assert.equal(downloads.length, 2);
+});
+
 test('production chart keeps small quantities readable alongside a production spike and preserves zero days', async () => {
   const app = await setup('', '/reports');
   const points = [], labels = [];
@@ -371,6 +452,51 @@ test('dispatch notes table renders factory dispatch notes with print link and st
   assert.equal(printLink.href, '/api/dispatches/note-1/print');
 });
 
+test('dispatch pallet details show only cartons from the selected pallet and open its existing QR sheet', async () => {
+  const app = await setup('', '/issuance');
+  const requests = [];
+  let finishFirst;
+  app.context.dispatchApi = async url => {
+    requests.push(url);
+    if (url === '/api/dispatches/note-1') return {
+      note: { id: 'note-1', code: 'PXN-001', palletCount: 2, cartonCount: 3, unitCount: 36 },
+      status: 'Dispatched',
+      pallets: ['PID-001', 'PID-002'].map(palletCode => ({
+        palletCode, batchCode: batch.code, sku: 'SKU001', productName: 'Sữa',
+        productionDate: batch.productionDate, expirationDate: batch.expirationDate,
+        status: 'Dispatched', cartonCount: 1, unitCount: 12,
+      })),
+    };
+    if (url.endsWith('/replacements')) return { pallets: [] };
+    if (url === '/api/pallets/PID-001/manifest') return new Promise(resolve => { finishFirst = resolve; });
+    if (url === '/api/pallets/PID-002/manifest') return {
+      batch, sku: 'SKU001', productName: 'Sữa', cartons: [{ code: 'CID-002-A' }, { code: 'CID-002-B' }],
+    };
+    assert.fail('Unexpected request ' + url);
+  };
+  app.run('api = dispatchApi');
+  await app.run("openDispatchNote('note-1')");
+  const dispatchDetail = app.nodes['dispatch-detail-content'];
+  assert.equal(findLink(dispatchDetail, 'Generate QR').href, '/api/pallets/PID-001/labels');
+  const first = find(dispatchDetail, 'PID-001').onclick();
+  assert.equal(app.nodes['dispatch-pallet-dialog'].open, true);
+  assert.match(app.nodes['dispatch-pallet-content'].textContent, /Đang tải/);
+  app.nodes['close-dispatch-pallet'].onclick();
+  assert.equal(app.nodes['dispatch-pallet-dialog'].open, false);
+  assert.equal(app.nodes['dispatch-dialog'].open, true);
+
+  await find(dispatchDetail, 'PID-002').onclick();
+  finishFirst({ batch, sku: 'SKU001', productName: 'Sữa', cartons: [{ code: 'CID-001' }] });
+  await first;
+  assert.deepEqual(requests.slice(-2), ['/api/pallets/PID-001/manifest', '/api/pallets/PID-002/manifest']);
+  assert.equal(app.nodes['dispatch-pallet-title'].textContent, 'PID-002');
+  const details = app.nodes['dispatch-pallet-content'].textContent;
+  assert.match(details, new RegExp(batch.code));
+  assert.match(details, /CID-002-A.*CID-002-B/);
+  assert.doesNotMatch(details, /CID-001/);
+  assert.equal(app.nodes['dispatch-pallet-qr'].href, '/api/pallets/PID-002/labels');
+});
+
 test('dispatch book pages through results and resets the page when search changes', async () => {
   const app = await setup('', '/issuance');
   app.context.note = { id: 'note-1', code: 'PXN-001', destinationWarehouseName: 'Kho Thủ Đức', status: 'Dispatched',
@@ -390,12 +516,20 @@ test('dispatch book pages through results and resets the page when search change
   assert.match(app.nodes['dispatch-notes-table'].textContent, /PXN-002/);
   assert.equal(find(pager, 'Trang sau').disabled, true);
 
+  const status = app.nodes['dispatch-notes-status'];
+  status.value = 'PartiallyReceived';
+  await status.onchange();
+  const statusQuery = new URL(app.run('dispatchRequests').at(-1), 'http://factory.test').searchParams;
+  assert.equal(statusQuery.get('status'), 'PartiallyReceived');
+  assert.equal(statusQuery.get('page'), '1');
+
   const search = app.nodes['dispatch-notes-search'];
   search.value = '  Kho Bình Chánh  ';
   await search.oninput();
   const requests = app.run('dispatchRequests');
   const query = new URL(requests.at(-1), 'http://factory.test').searchParams;
   assert.equal(query.get('search'), 'Kho Bình Chánh');
+  assert.equal(query.get('status'), 'PartiallyReceived');
   assert.equal(query.get('page'), '1');
   assert.match(app.nodes['dispatch-notes-table'].textContent, /Không tìm thấy phiếu xuất phù hợp/);
 });
