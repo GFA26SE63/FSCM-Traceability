@@ -14,6 +14,22 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
     private sealed class UtcConverter() : ValueConverter<DateTimeOffset, DateTimeOffset>(x => x.ToUniversalTime(), x => x);
     protected override void OnModelCreating(ModelBuilder model)
     {
+        var vehicle = model.Entity<FactoryVehicle>();
+        vehicle.ToTable("FACTORY_VEHICLE", t => t.HasCheckConstraint("CK_FACTORY_VEHICLE_Capacity", "\"Capacity\" > 0"));
+        vehicle.HasKey(x => x.Id);
+        vehicle.Property(x => x.PlateNumber).HasMaxLength(30);
+        vehicle.Property(x => x.PlateKey).HasMaxLength(30);
+        vehicle.Property(x => x.VehicleType).HasMaxLength(50);
+        vehicle.HasIndex(x => x.PlateKey).IsUnique();
+        var driver = model.Entity<FactoryDriver>();
+        driver.ToTable("FACTORY_DRIVER");
+        driver.HasKey(x => x.Id);
+        driver.Property(x => x.Code).HasMaxLength(20);
+        driver.Property(x => x.FullName).HasMaxLength(100);
+        driver.Property(x => x.Phone).HasMaxLength(30);
+        driver.Property(x => x.LicenseNumber).HasMaxLength(80);
+        driver.HasIndex(x => x.Code).IsUnique();
+        driver.HasIndex(x => x.LicenseNumber).IsUnique();
         var skuMaster = model.Entity<FactorySkuMasterSnapshot>();
         skuMaster.ToTable("FACTORY_SKU_MASTER_SNAPSHOT");
         skuMaster.Property(x => x.Id).ValueGeneratedNever();
@@ -56,6 +72,8 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         var d = model.Entity<FactoryDispatchNote>();
         d.ToTable("FACTORY_DISPATCH_NOTE");
         d.HasKey(x => x.Id);
+        d.HasOne<FactoryVehicle>().WithMany().HasForeignKey(x => x.VehicleId).OnDelete(DeleteBehavior.Restrict);
+        d.HasOne<FactoryDriver>().WithMany().HasForeignKey(x => x.DriverId).OnDelete(DeleteBehavior.Restrict);
         d.Property(x => x.SplitFromPalletCode).HasMaxLength(100);
         d.Property(x => x.SplitRequestHash).HasMaxLength(64);
         d.Property(x => x.Code).HasMaxLength(80);

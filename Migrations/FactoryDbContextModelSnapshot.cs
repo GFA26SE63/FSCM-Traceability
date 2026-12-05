@@ -82,6 +82,9 @@ namespace Fscm.Traceability.Migrations
                     b.Property<DateTimeOffset>("DispatchedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("DriverId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("DriverName")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -121,6 +124,9 @@ namespace Fscm.Traceability.Migrations
                     b.Property<int>("UnitCount")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("VehicleId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("VehicleNumber")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
@@ -130,13 +136,63 @@ namespace Fscm.Traceability.Migrations
                     b.HasIndex("Code")
                         .IsUnique();
 
+                    b.HasIndex("DriverId");
+
                     b.HasIndex("OriginalDispatchId");
 
                     b.HasIndex("OriginalPalletId");
 
                     b.HasIndex("OriginalReceiptId");
 
+                    b.HasIndex("VehicleId");
+
                     b.ToTable("FACTORY_DISPATCH_NOTE", (string)null);
+                });
+
+            modelBuilder.Entity("Fscm.Traceability.Models.FactoryDriver", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LicenseNumber")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("LicenseNumber")
+                        .IsUnique();
+
+                    b.ToTable("FACTORY_DRIVER", (string)null);
                 });
 
             modelBuilder.Entity("Fscm.Traceability.Models.FactoryLineSkuRule", b =>
@@ -492,6 +548,50 @@ namespace Fscm.Traceability.Migrations
                     b.ToTable("FACTORY_SKU_SYNC_RUN", (string)null);
                 });
 
+            modelBuilder.Entity("Fscm.Traceability.Models.FactoryVehicle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Capacity")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("PlateKey")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("PlateNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("VehicleType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlateKey")
+                        .IsUnique();
+
+                    b.ToTable("FACTORY_VEHICLE", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_FACTORY_VEHICLE_Capacity", "\"Capacity\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("Fscm.Traceability.Services.FactorySkuSyncSchedule", b =>
                 {
                     b.Property<int>("Id")
@@ -530,9 +630,19 @@ namespace Fscm.Traceability.Migrations
 
             modelBuilder.Entity("Fscm.Traceability.Models.FactoryDispatchNote", b =>
                 {
+                    b.HasOne("Fscm.Traceability.Models.FactoryDriver", null)
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Fscm.Traceability.Models.FactoryDispatchNote", null)
                         .WithMany()
                         .HasForeignKey("OriginalDispatchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Fscm.Traceability.Models.FactoryVehicle", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 

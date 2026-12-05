@@ -15,6 +15,18 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: factory-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      FSCM_FACTORY_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=factory-ci-only
     steps:
       - uses: actions/checkout@v7
       - run: bash -n scripts/Migrate-AzureDatabase.sh
@@ -28,7 +40,8 @@ jobs:
       - run: dotnet build FSCM.Traceability.slnx --configuration Release --no-restore
       - run: dotnet test FSCM.Traceability.slnx --configuration Release --no-build
       - run: node --check wwwroot/app.js
-      - run: node --test tests/batch-details.test.cjs
+      - run: node --check wwwroot/transport.js
+      - run: node --test tests/*.test.cjs
 
   mirror:
     name: Mirror successful merge
