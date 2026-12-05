@@ -51,6 +51,69 @@ test('application shell uses the FSCM logo and exposes workflow navigation items
   const program = fs.readFileSync(path.join(__dirname, '../Program.cs'), 'utf8');
   for (const route of ['/production', '/issuance', '/traceability', '/master-data', '/reports']) assert.ok(program.includes(`app.MapGet("${route}"`));
 });
+test('transport controls only offer active catalog IDs and reject hand-entered names', async () => {
+  const app = await setup('', '/issuance');
+  assert.equal(app.nodes['ready-vehicle-number'].disabled, false);
+  assert.doesNotMatch(app.nodes['ready-vehicle-number'].textContent, /XE-NGUNG/);
+  assert.doesNotMatch(app.nodes['ready-driver-name'].textContent, /Tài xế ngừng/);
+  const fields = app.run('factoryTransport.fields()');
+  assert.equal(fields.vehicle.tagName, 'select');
+  assert.equal(fields.driver.tagName, 'select');
+  app.nodes['ready-vehicle-number'].value = '59C-123.45';
+  app.nodes['ready-driver-name'].value = 'Tài xế Ba';
+  assert.throws(() => app.run("factoryTransport.read($('ready-vehicle-number'), $('ready-driver-name'))"), /Master Data/);
+  app.nodes['ready-vehicle-number'].value = 'vehicle-1';
+  app.nodes['ready-driver-name'].value = 'driver-1';
+  assert.equal(app.run("factoryTransport.read($('ready-vehicle-number'), $('ready-driver-name')).vehicleId"), 'vehicle-1');
+});
+
+test('empty and failed transport lookups disable selection and offer a retry', async () => {
+  const app = await setup('', '/master-data');
+  app.run("api = async () => ({ vehicles: [], drivers: [] })");
+  await app.run('factoryTransport.load()');
+  assert.equal(app.nodes['ready-vehicle-number'].disabled, true);
+  assert.match(app.nodes['ready-vehicle-number'].textContent, /Chưa có xe/);
+  assert.ok(findLink(app.nodes['ready-transport-hint'], 'Master Data'));
+  app.run("api = async () => { throw new Error('offline'); }");
+  await app.run('factoryTransport.load()');
+  assert.match(app.nodes['factory-transport-tables'].textContent, /Chưa tải được/);
+  const retry = find(app.nodes['factory-transport-tables'], 'Thử tải lại');
+  assert.ok(retry);
+  app.run("api = async () => ({ vehicles: [{id:'v', plateNumber:'51C-12345', vehicleType:'Xe tải', capacity:100, isActive:true}], drivers: [] })");
+  await retry.onclick();
+  assert.equal(app.nodes['ready-vehicle-number'].disabled, false);
+  assert.match(app.nodes['factory-transport-tables'].textContent, /51C-12345/);
+});
+
+test('Master Data creates drivers and edits vehicles without changing their identity', async () => {
+  const app = await setup('', '/master-data');
+  app.run("globalThis.saved = []; api = async (url, method, body) => { if (method === 'POST') saved.push({url,body}); return {vehicles:[],drivers:[]}; }");
+  app.nodes['add-factory-driver'].onclick();
+  assert.equal(app.nodes['transport-dialog'].open, true);
+  const fields = app.nodes['transport-fields'].children.map(label => label.children[0]);
+  ['TX02', 'Tài xế mới', '0901234567', 'GPLX02', 'true'].forEach((value, index) => fields[index].value = value);
+  await app.nodes['transport-form'].onsubmit({preventDefault() {}});
+  assert.equal(app.nodes['transport-dialog'].open, false);
+  assert.deepEqual(JSON.parse(app.run('JSON.stringify(saved[0])')), { url:'/api/transport/drivers', body:{code:'TX02',fullName:'Tài xế mới',phone:'0901234567',licenseNumber:'GPLX02',isActive:true} });
+  app.run("factoryTransport.edit('vehicles', {id:'v1',plateNumber:'51C-12345',vehicleType:'Xe tải',capacity:100,isActive:true})");
+  const edit = app.nodes['transport-fields'].children.map(label => label.children[0]);
+  assert.equal(edit[0].readOnly, true);
+  edit[3].value = 'false';
+  await app.nodes['transport-form'].onsubmit({preventDefault() {}});
+  assert.equal(app.run('saved[1].url'), '/api/transport/vehicles/v1');
+  assert.equal(app.run('saved[1].body.isActive'), false);
+});
+
+test('Master Data keeps server validation errors inside the open dialog', async () => {
+  const app = await setup('', '/master-data');
+  app.nodes['add-factory-vehicle'].onclick();
+  app.run("api = async () => { throw new Error('Biển số xe đã tồn tại'); }");
+  await app.nodes['transport-form'].onsubmit({preventDefault() {}});
+  assert.equal(app.nodes['transport-dialog'].open, true);
+  assert.match(app.nodes['transport-form-notice'].textContent, /đã tồn tại/);
+  assert.equal(app.nodes['transport-save'].disabled, false);
+});
+
 async function setup(hash = '', pathname = '/') {
   const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
   const nodes = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(match => [match[1], new Element('div')]));
@@ -75,6 +138,10 @@ async function setup(hash = '', pathname = '/') {
         { productionDate: '2026-11-13', productionLine: 'A', sku: 'SKU001', productName: 'Bánh tươi', batchCount: 1, palletCount: 2, cartonCount: 20, unitCount: 240 },
       ];
       else if (url.pathname === '/api/catalog/warehouses' && pathname === '/reports') data = [{ id: 'empty-warehouse', name: 'Kho chưa xuất' }];
+      else if (url.pathname === '/api/transport') data = {
+        vehicles: [{ id: 'vehicle-1', plateNumber: '59C-123.45', vehicleType: 'Xe tải', capacity: 100, isActive: true }, { id: 'vehicle-2', plateNumber: '59C-888.88', vehicleType: 'Xe lạnh', capacity: 200, isActive: true }, { id: 'vehicle-old', plateNumber: 'XE-NGUNG', vehicleType: 'Xe tải', capacity: 50, isActive: false }],
+        drivers: [{ id: 'driver-1', code: 'TX01', fullName: 'Tài xế Ba', phone: '0901234567', licenseNumber: 'GPLX01', isActive: true }, { id: 'driver-old', code: 'OLD', fullName: 'Tài xế ngừng', phone: '0900000000', licenseNumber: 'OLD', isActive: false }]
+      };
       else if (url.pathname === '/api/batches') data = [{ batch, sku: 'SKU001', productName: 'Product', pallets: [pallet], cartonCount: 20, unitCount: 240 }];
       else if (url.pathname === '/api/batches/' + batchId) data = { batch, sku: 'SKU001', productName: 'Product', pallets: [{ pallet, cartonCount: 20, unitCount: 240 }], cartonCount: 20, unitCount: 240 };
       else if (url.pathname.endsWith('/mapping')) data = { page: Number(url.searchParams.get('page')), pageSize: 50, totalCount: 120,
@@ -85,9 +152,11 @@ async function setup(hash = '', pathname = '/') {
   });
   if (pathname === '/reports')
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../wwwroot/reports.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../wwwroot/transport.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../wwwroot/app.js'), 'utf8'), context);
   await new Promise(resolve => setImmediate(resolve));
   vm.runInContext("signedIn({name:'Admin'})", context);
+  await vm.runInContext("factoryTransport.load()", context);
   return { nodes, requests, location, context, run: source => vm.runInContext(source, context) };
 }
 
@@ -342,9 +411,9 @@ test('dispatch form sends only selected packed pallets and excludes already disp
   // Vehicle and driver are required, as on the dispatch-note page.
   form.onsubmit({ preventDefault() {} });
   assert.equal(app.nodes['confirm-dialog'].open, false);
-  assert.match(app.nodes.notice.textContent, /biển số xe và tài xế/);
-  form.children[1].children[0].value = ' 59C-123.45 ';
-  form.children[2].children[0].value = 'Tài xế Ba';
+  assert.match(app.nodes.notice.textContent, /xe và tài xế đang hoạt động/);
+  form.children[1].children[0].value = 'vehicle-1';
+  form.children[2].children[0].value = 'driver-1';
   const pending = form.onsubmit({ preventDefault() {} });
   assert.equal(app.nodes['confirm-dialog'].open, true);
   assert.ok(app.nodes['confirm-body'].textContent.includes('PID-NEW-2'));
@@ -352,7 +421,7 @@ test('dispatch form sends only selected packed pallets and excludes already disp
   assert.equal(app.run('sent.length'), 0, 'nothing is sent before confirming');
   app.nodes['confirm-ok'].onclick(); await pending;
   const sent = JSON.parse(app.run('JSON.stringify(sent)'));
-  assert.deepEqual(sent[0], ['/api/batches/' + batchId + '/dispatch', 'POST', { destinationWarehouseId: 'warehouse-2', palletIds: ['new-2'], vehicleNumber: '59C-123.45', driverName: 'Tài xế Ba', note: '' }]);
+  assert.deepEqual(sent[0], ['/api/batches/' + batchId + '/dispatch', 'POST', { destinationWarehouseId: 'warehouse-2', palletIds: ['new-2'], vehicleId: 'vehicle-1', driverId: 'driver-1', note: '' }]);
 });
 
 
@@ -405,8 +474,8 @@ test('ready pallets table renders and allows selecting pallets to create factory
 
   // Set warehouse and check dispatch submission
   app.nodes['ready-destination-warehouse'].value = 'wh-1';
-  app.nodes['ready-vehicle-number'].value = '59C-888.88';
-  app.nodes['ready-driver-name'].value = 'Tài xế Ba';
+  app.nodes['ready-vehicle-number'].value = 'vehicle-2';
+  app.nodes['ready-driver-name'].value = 'driver-1';
   app.run(`globalThis.dispatchedData = []; api = async (url, method, body) => {
     dispatchedData.push({ url, method, body });
     return { id: 'note-1', code: 'PXN-F01-20261121-0001', palletCount: 2 };
@@ -428,8 +497,8 @@ test('ready pallets table renders and allows selecting pallets to create factory
   assert.equal(dispatched[0].url, '/api/dispatches');
   assert.equal(dispatched[0].method, 'POST');
   assert.equal(dispatched[0].body.destinationWarehouseId, 'wh-1');
-  assert.equal(dispatched[0].body.vehicleNumber, '59C-888.88');
-  assert.equal(dispatched[0].body.driverName, 'Tài xế Ba');
+  assert.equal(dispatched[0].body.vehicleId, 'vehicle-2');
+  assert.equal(dispatched[0].body.driverId, 'driver-1');
   assert.deepEqual(dispatched[0].body.palletIds.sort(), ['p-1', 'p-2'].sort());
 });
 
@@ -660,7 +729,7 @@ test('dispatch-note page also requires vehicle and driver before the confirm pop
   app.nodes['ready-driver-name'].value = '   ';
   await app.nodes['btn-create-dispatch'].onclick();
   assert.equal(app.nodes['confirm-dialog'].open, false);
-  assert.match(app.nodes.notice.textContent, /biển số xe và tài xế/);
+  assert.match(app.nodes.notice.textContent, /xe và tài xế đang hoạt động/);
   assert.equal(app.run('sent.length'), 0);
   const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
   assert.match(html, /id="ready-vehicle-number"[^>]*required/);

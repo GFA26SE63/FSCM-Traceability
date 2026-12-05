@@ -8,9 +8,9 @@
     <Content Update="appsettings.Local.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Remove="backend/**;frontend/**" />
-    <Content Remove="backend/**;frontend/**" />
-    <None Remove="backend/**;frontend/**" />
+    <Compile Remove="backend/**;frontend/**;tests/**" />
+    <Content Remove="backend/**;frontend/**;tests/**" />
+    <None Remove="backend/**;frontend/**;tests/**" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />

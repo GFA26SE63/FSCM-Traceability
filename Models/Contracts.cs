@@ -36,7 +36,7 @@ public sealed record ProductPage(FscmProduct[] Items, int TotalCount, int Page, 
 public sealed record LoginRequest(string Identifier, string Password);
 /// <summary>Dispatch from the batch dialog. Vehicle and driver are required, the same as a dispatch note (PXN).</summary>
 public sealed record DispatchRequest(Guid DestinationWarehouseId, Guid[]? PalletIds = null,
-    string? VehicleNumber = null, string? DriverName = null, string? Note = null);
+    Guid? VehicleId = null, Guid? DriverId = null, string? Note = null);
 public sealed record PalletOverview(FactoryPallet Pallet, int CartonCount, int UnitCount,
     ReceiptReconciliation? ReceiptReconciliation = null);
 public sealed record BatchDetail(FactoryProductionBatch Batch, string Sku, string ProductName,
@@ -74,8 +74,8 @@ public sealed record ReadyPalletView(
 public sealed record CreateDispatchNoteRequest(
     Guid DestinationWarehouseId,
     Guid[] PalletIds,
-    string? VehicleNumber = null,
-    string? DriverName = null,
+    Guid? VehicleId = null,
+    Guid? DriverId = null,
     string? Note = null,
     Guid? OriginalDispatchId = null,
     Guid? OriginalPalletId = null,
