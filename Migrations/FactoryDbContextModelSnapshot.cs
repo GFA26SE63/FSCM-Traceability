@@ -110,6 +110,14 @@ namespace Fscm.Traceability.Migrations
                     b.Property<int>("PalletCount")
                         .HasColumnType("integer");
 
+                    b.Property<string>("SplitFromPalletCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("SplitRequestHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<int>("UnitCount")
                         .HasColumnType("integer");
 

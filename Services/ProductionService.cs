@@ -318,40 +318,67 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
 
     public Task<FactoryDispatchNoteSummary> CreateDispatchNoteAsync(CreateDispatchNoteRequest request, Guid actorId, string actorName, string accessToken, CancellationToken ct) => AtomicResult(async () =>
     {
-        if (request.PalletIds == null || request.PalletIds.Length == 0)
+        if (request.PalletIds == null || (request.PalletIds.Length == 0 && request.Split is null))
             throw FactoryException.Validation("Chọn ít nhất một pallet để lập phiếu xuất kho.");
         if (request.PalletIds.Distinct().Count() != request.PalletIds.Length)
             throw FactoryException.Validation("Danh sách pallet chọn không được trùng lặp.");
         RequireTransport(request.VehicleNumber, request.DriverName);
+        string? splitHash = null;
+        if (request.Split is { } split)
+        {
+            if (request.PalletIds.Length != 0 || request.OriginalDispatchId is null || request.OriginalPalletId is null ||
+                split.RequestId == Guid.Empty || string.IsNullOrWhiteSpace(split.SourcePalletCode) || split.SourcePalletCode.Length > 100)
+                throw FactoryException.Validation("Soạn pallet bù từ một pallet nguồn và phiếu xuất gốc.");
+            var codes = SupplementCartonCodes(split.CartonCodes);
+            request = request with { Split = split with { SourcePalletCode = split.SourcePalletCode.Trim(), CartonCodes = codes } };
+            splitHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { actorId, request }))));
+            var prior = await source.Set<FactoryDispatchNote>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == split.RequestId, ct);
+            if (prior is not null)
+            {
+                if (prior.SplitRequestHash != splitHash) throw FactoryException.Conflict("Mã lần soạn bù đã dùng cho nội dung khác.");
+                return (await SummarizeDispatchNotesAsync([prior], ct)).Single();
+            }
+        }
 
         var warehouse = await fscm.WarehouseAsync(request.DestinationWarehouseId, accessToken, ct);
         if (!warehouse.IsActive)
             throw FactoryException.Validation("Kho nhận hàng không hoạt động hoặc không tồn tại.");
 
-        var pallets = await source.Set<FactoryPallet>().Where(x => request.PalletIds.Contains(x.Id)).ToArrayAsync(ct);
-        if (pallets.Length != request.PalletIds.Length)
-            throw FactoryException.NotFound("Một số pallet không tìm thấy trong hệ thống.");
+        var existingPallets = request.Split is null
+            ? await source.Set<FactoryPallet>().Where(x => request.PalletIds.Contains(x.Id)).ToArrayAsync(ct)
+            : await source.Set<FactoryPallet>().Where(x => x.Code == request.Split.SourcePalletCode).ToArrayAsync(ct);
+        if (existingPallets.Length != (request.Split is null ? request.PalletIds.Length : 1))
+            throw FactoryException.NotFound("Không tìm thấy pallet đã chọn.");
 
-        if (pallets.Any(x => x.Status != "Packed"))
+        if (existingPallets.Any(x => x.Status != "Packed"))
             throw FactoryException.Conflict("Chỉ có thể xuất các pallet ở trạng thái 'Đã đóng pallet' (Packed). Có pallet đã phát hành.");
 
-        var batchIds = pallets.Select(p => p.ProductionBatchId).Distinct().ToArray();
+        var batchIds = existingPallets.Select(p => p.ProductionBatchId).Distinct().ToArray();
         await EnsureProductionNotHeldAsync(batchIds, ct);
         var batches = await source.Set<FactoryProductionBatch>().AsNoTracking().Where(b => batchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, ct);
 
-        var palletIds = pallets.Select(p => p.Id).ToArray();
+        var palletIds = existingPallets.Select(p => p.Id).ToArray();
         var cartonCounts = await source.Set<FactoryCarton>().Where(c => palletIds.Contains(c.PalletId)).GroupBy(c => c.PalletId)
             .Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count, ct);
 
-        var totalCartons = 0;
-        var totalUnits = 0;
-        foreach (var p in pallets)
+        FactoryPallet[] pallets = existingPallets;
+        if (request.Split is { } packing)
         {
-            var b = batches[p.ProductionBatchId];
-            var cCount = cartonCounts.GetValueOrDefault(p.Id);
-            totalCartons += cCount;
-            totalUnits += cCount * b.UnitsPerCarton;
+            var from = existingPallets.Single();
+            var cartons = await source.Set<FactoryCarton>().Where(x => x.PalletId == from.Id && packing.CartonCodes.Contains(x.Code)).ToArrayAsync(ct);
+            if (cartons.Length != packing.CartonCodes.Length)
+                throw FactoryException.Conflict("Có CID không thuộc pallet nguồn hoặc đã được chuyển sang pallet khác.");
+            if (cartons.Length >= cartonCounts.GetValueOrDefault(from.Id))
+                throw FactoryException.Conflict("Để xuất toàn bộ pallet, dùng lựa chọn xuất nguyên pallet.");
+            var packed = new FactoryPallet { Id = Guid.NewGuid(), ProductionBatchId = from.ProductionBatchId, Code = $"PID-BU-{packing.RequestId:N}" };
+            source.Add(packed);
+            from.Version++;
+            foreach (var carton in cartons) carton.PalletId = packed.Id;
+            cartonCounts[packed.Id] = cartons.Length;
+            pallets = [packed];
         }
+        var totalCartons = pallets.Sum(p => cartonCounts.GetValueOrDefault(p.Id));
+        var totalUnits = pallets.Sum(p => cartonCounts.GetValueOrDefault(p.Id) * batches[p.ProductionBatchId].UnitsPerCarton);
 
         var replacement = await ValidateReplacementAsync(request, batches.Values, totalCartons, accessToken, ct);
         var factoryCode = batches.Values.First().FactoryCode;
@@ -379,7 +406,9 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             OriginalDispatchId = replacement?.OriginalDispatchId,
             OriginalPalletId = replacement?.OriginalPalletId,
             OriginalReceiptId = replacement?.OriginalReceiptId,
-            Id = Guid.NewGuid(),
+            Id = request.Split?.RequestId ?? Guid.NewGuid(),
+            SplitFromPalletCode = request.Split?.SourcePalletCode,
+            SplitRequestHash = splitHash,
             Code = noteCode,
             FactoryCode = factoryCode,
             DestinationWarehouseId = request.DestinationWarehouseId,
@@ -439,7 +468,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
         return await SummarizeDispatchNotesAsync(notes, ct);
     }
 
-    public async Task<FactoryDispatchNotePage> PageDispatchNotesAsync(string? search, int page, int pageSize, CancellationToken ct)
+    public async Task<FactoryDispatchNotePage> PageDispatchNotesAsync(string? search, string? status, int page, int pageSize, CancellationToken ct)
     {
         search = search?.Trim();
         if (page < 1 || pageSize is < 1 or > 100 || search?.Length > 200)
@@ -455,6 +484,19 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
                 || EF.Functions.ILike(note.VehicleNumber ?? "", pattern, escape)
                 || EF.Functions.ILike(note.DriverName ?? "", pattern, escape));
         }
+
+        // Match the received-pallet rules used when displaying the dispatch note status.
+        var pallets = source.Set<FactoryPallet>();
+        query = status?.Trim() switch
+        {
+            null or "" => query,
+            "Dispatched" => query.Where(note => !pallets.Any(p => p.DispatchNoteId == note.Id && p.Status == "Received")),
+            "PartiallyReceived" => query.Where(note => pallets.Any(p => p.DispatchNoteId == note.Id && p.Status == "Received")
+                && pallets.Any(p => p.DispatchNoteId == note.Id && p.Status != "Received")),
+            "Received" => query.Where(note => pallets.Any(p => p.DispatchNoteId == note.Id && p.Status == "Received")
+                && !pallets.Any(p => p.DispatchNoteId == note.Id && p.Status != "Received")),
+            _ => throw FactoryException.Validation("Trạng thái phiếu xuất không hợp lệ.")
+        };
 
         var total = await query.CountAsync(ct);
         page = Math.Min(page, Math.Max(1, (int)Math.Ceiling((double)total / pageSize)));

@@ -49,6 +49,8 @@ public sealed class FactoryPallet
 public sealed class FactoryDispatchNote
 {
     public Guid Id { get; set; }
+    public string? SplitFromPalletCode { get; set; }
+    public string? SplitRequestHash { get; set; }
     public Guid? OriginalDispatchId { get; set; }
     public Guid? OriginalPalletId { get; set; }
     public Guid? OriginalReceiptId { get; set; }
