@@ -7,7 +7,8 @@
     <link rel="stylesheet" href="/app.css?v=factory-reports-4" />
     <script src="/report-workbook.js" defer></script>
     <script src="/reports.js?v=factory-reports-4" defer></script>
-    <script src="/app.js?v=dispatch-pallet-1" defer></script>
+    <script src="/transport.js?v=1" defer></script>
+    <script src="/app.js?v=transport-master-1" defer></script>
   </head>
   <body>
     <header>
@@ -184,8 +185,9 @@
                 <div class="card-title"><strong>Thông tin lập phiếu xuất xưởng</strong></div>
                 <div class="card-fields">
                   <label>Kho nhận hàng (*)<select id="ready-destination-warehouse" required><option value="">-- Chọn kho đích tiếp nhận --</option></select></label>
-                  <label>Biển số xe (*)<input id="ready-vehicle-number" placeholder="VD: 59C-123.45" maxlength="50" required /></label>
-                  <label>Tài xế / Người vận chuyển (*)<input id="ready-driver-name" placeholder="VD: Nguyễn Văn A" maxlength="100" required /></label>
+                  <label>Biển số xe (*)<select id="ready-vehicle-number" required disabled><option value="">Đang tải danh mục…</option></select></label>
+                  <label>Tài xế (*)<select id="ready-driver-name" required disabled><option value="">Đang tải danh mục…</option></select></label>
+                  <div id="ready-transport-hint" class="wide"></div>
                   <label class="wide-field">Ghi chú xuất xưởng<input id="ready-dispatch-note" placeholder="VD: Xuất hàng theo đơn điều chuyển" maxlength="200" /></label>
                 </div>
                 <div class="dispatch-summary-row">
@@ -334,9 +336,9 @@
           <div class="section-title">
             <div>
               <span class="eyebrow">04 · CẤU HÌNH MASTER DATA</span>
-              <h2>Quy chuẩn Line – SKU &amp; Đóng gói</h2>
+              <h2>Danh mục &amp; Quy chuẩn nhà máy</h2>
             </div>
-            <span class="pill">Áp dụng tự động khi tạo lô</span>
+            <span class="pill">Sản xuất &amp; vận chuyển</span>
           </div>
 
           <div class="master-block">
@@ -377,6 +379,13 @@
             </dialog>
           </div>
 
+          <div id="factory-transport" class="master-block">
+            <div class="section-title">
+              <div><h3>Danh mục xe &amp; tài xế</h3><p class="muted">Khai báo một lần, chọn khi lập phiếu xuất xưởng hoặc xuất bù hàng thiếu.</p></div>
+              <div class="row-actions"><button id="add-factory-vehicle" type="button" class="primary">Thêm xe</button><button id="add-factory-driver" type="button">Thêm tài xế</button></div>
+            </div>
+            <div id="factory-transport-tables" aria-live="polite"></div>
+          </div>
           <div class="master-block">
             <h3>1. Danh sách Line sản xuất (Cấu hình Line – SKU)</h3>
             <p class="muted">Nhấn &quot;Cấu hình SKU&quot; ở từng line để mở bảng chọn các SKU được phép sản xuất trên line đó. Line chưa cấu hình sẽ hiển thị tất cả SKU.</p>
@@ -402,6 +411,15 @@
             <div id="packaging-specs-table" class="table-wrap"></div>
           </div>
         </section>
+        <dialog id="transport-dialog" class="transport-dialog" aria-labelledby="transport-title">
+          <h2 id="transport-title">Danh mục vận chuyển</h2>
+          <form id="transport-form">
+            <div id="transport-fields" class="transport-fields"></div>
+            <p id="transport-form-notice" class="error" role="status" aria-live="polite"></p>
+            <p class="muted">Ngừng sử dụng để ẩn khỏi phiếu xuất mới. Phiếu đã phát hành giữ nguyên thông tin lịch sử.</p>
+            <div class="row-actions"><button id="transport-cancel" type="button">Hủy</button><button id="transport-save" class="primary">Lưu danh mục</button></div>
+          </form>
+        </dialog>
         <section id="reports" class="panel" hidden aria-labelledby="report-title">
           <h1 id="report-title">Báo cáo nhà máy</h1>
           <div class="issuance-subtabs" aria-label="Loại báo cáo">

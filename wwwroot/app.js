@@ -425,19 +425,14 @@ async function showReplacementForm(note, row, originalPallet, group) {
   mode.onchange = updateMode;
   updateMode();
   form.append(modeLabel, wholeFields, splitFields);
-  const vehicle = el('input'), driver = el('input');
-  vehicle.required = driver.required = true;
-  vehicle.maxLength = 50;
-  driver.maxLength = 100;
-  const vehicleLabel = el('label', 'Biển số xe'), driverLabel = el('label', 'Tài xế / Người vận chuyển');
-  vehicleLabel.append(vehicle);
-  driverLabel.append(driver);
+  const transportFields = factoryTransport.fields();
+  const { vehicle, driver } = transportFields;
   const submit = el('button', 'Phát hành phiếu xuất bù', 'primary');
   submit.type = 'submit';
   const cancel = el('button', 'Đóng');
   cancel.type = 'button';
   cancel.onclick = () => form.remove();
-  form.append(vehicleLabel, driverLabel, submit, cancel);
+  form.append(...transportFields.nodes, submit, cancel);
   let operation;
   form.onsubmit = event => {
     event.preventDefault();
@@ -450,7 +445,7 @@ async function showReplacementForm(note, row, originalPallet, group) {
       if (new Set(cartonCodes).size !== cartonCodes.length) throw new Error('Có CID bị quét trùng.');
       const request = {
         destinationWarehouseId: note.destinationWarehouseId, palletIds,
-        vehicleNumber: vehicle.value.trim(), driverName: driver.value.trim(),
+        vehicleId: vehicle.value, driverId: driver.value,
         originalDispatchId: note.id, originalPalletId: row.originalPalletId,
         note: `Giao bù ${note.code} · ${row.receiptCode}`
       };
@@ -460,6 +455,7 @@ async function showReplacementForm(note, row, originalPallet, group) {
         if (operation?.signature !== signature) operation = { signature, requestId: crypto.randomUUID() };
         request.split = { requestId: operation.requestId, sourcePalletCode, cartonCodes };
       }
+      factoryTransport.read(vehicle, driver);
       const replacement = await api('/api/dispatches', 'POST', request);
       await loadDispatchNotes();
       await openDispatchNote(replacement.id);
@@ -528,22 +524,25 @@ function renderBatch() {
       const wrap = el('label', text), input = el('input'); input.maxLength = max; input.placeholder = placeholder; input.required = required;
       wrap.append(input); form.append(wrap); return input;
     };
-    const vehicle = field('Biển số xe (*)', 50, 'VD: 59C-123.45', true);
-    const driver = field('Tài xế / Người vận chuyển (*)', 100, 'VD: Nguyễn Văn A', true);
+    const transportFields = factoryTransport.fields();
+    const { vehicle, driver } = transportFields;
+    form.append(...transportFields.nodes);
     const remark = field('Ghi chú xuất xưởng', 200, 'Không bắt buộc', false);
     form.append(el('button', 'Phát hành pallet đã chọn', 'primary'));
     form.onsubmit = async e => { e.preventDefault(); if (busy) return;
       if (!selectedPallets.size) { notice('Tick chọn ít nhất một pallet cần phát hành.', true); return; }
       if (!select.value) { notice('Chọn kho nhận.', true); return; }
-      const transport = { vehicleNumber: vehicle.value.trim(), driverName: driver.value.trim(), note: remark.value.trim() };
-      if (!transport.vehicleNumber || !transport.driverName) { notice('Nhập biển số xe và tài xế trước khi phát hành pallet.', true); return; }
+      let transport, description;
+      try { ({ description, ...transport } = factoryTransport.read(vehicle, driver)); }
+      catch (error) { notice(error.message, true); return; }
+      transport.note = remark.value.trim();
       const chosen = view.pallets.filter(row => selectedPallets.has(row.pallet.id));
       const ok = await confirmAction({
         title: 'Xác nhận xuất pallet sang kho',
         message: `Phát hành ${chosen.length} pallet của lô ${view.batch.code} đến kho nhận?`,
         facts: [['Kho nhận', warehouseLabel(select.value)], ['Pallet', chosen.map(row => row.pallet.code).join(', ')],
           ['Số lượng', `${chosen.reduce((n, row) => n + row.cartonCount, 0)} carton · ${chosen.reduce((n, row) => n + row.unitCount, 0)} sản phẩm`],
-          ['Xe / tài xế', `${transport.vehicleNumber} · ${transport.driverName}`]],
+          ['Xe / tài xế', description]],
         note: 'Sau khi phát hành, pallet không đổi được kho đích. Thủ kho quét nhận trên phiếu nhập FSCM.',
         confirmLabel: 'Phát hành pallet',
       });
@@ -680,10 +679,10 @@ if ($('btn-create-dispatch')) $('btn-create-dispatch').onclick = async () => {
   if (!destinationWarehouseId) { notice('Vui lòng chọn kho đích tiếp nhận hàng.', true); return; }
   if (selectedReadyPalletIds.size === 0) { notice('Vui lòng chọn ít nhất một pallet để xuất kho.', true); return; }
 
-  const vehicleNumber = $('ready-vehicle-number') ? $('ready-vehicle-number').value.trim() : '';
-  const driverName = $('ready-driver-name') ? $('ready-driver-name').value.trim() : '';
+  let transport, description;
+  try { ({ description, ...transport } = factoryTransport.read($('ready-vehicle-number'), $('ready-driver-name'))); }
+  catch (error) { notice(error.message, true); return; }
   const note = $('ready-dispatch-note') ? $('ready-dispatch-note').value.trim() : '';
-  if (!vehicleNumber || !driverName) { notice('Nhập biển số xe và tài xế trước khi phát hành pallet.', true); return; }
   const chosen = readyPallets.filter(p => selectedReadyPalletIds.has(p.palletId));
   const ok = await confirmAction({
     title: 'Xác nhận xuất pallet sang kho',
@@ -691,7 +690,7 @@ if ($('btn-create-dispatch')) $('btn-create-dispatch').onclick = async () => {
     facts: [
       ['Kho nhận', warehouseLabel(destinationWarehouseId)],
       ['Số lượng', `${selectedReadyPalletIds.size} pallet · ${chosen.reduce((n, p) => n + (p.cartonCount || 0), 0).toLocaleString('vi-VN')} thùng · ${chosen.reduce((n, p) => n + (p.unitCount || 0), 0).toLocaleString('vi-VN')} sản phẩm`],
-      ['Xe / tài xế', `${vehicleNumber} · ${driverName}`],
+      ['Xe / tài xế', description],
     ],
     note: 'Sau khi phát hành, pallet không đổi được kho đích. Thủ kho quét nhận trên phiếu nhập FSCM.',
     confirmLabel: 'Tạo phiếu & phát hành',
@@ -702,8 +701,7 @@ if ($('btn-create-dispatch')) $('btn-create-dispatch').onclick = async () => {
   const result = await api('/api/dispatches', 'POST', {
     destinationWarehouseId,
     palletIds: [...selectedReadyPalletIds],
-    vehicleNumber,
-    driverName,
+    ...transport,
     note
   });
 
@@ -1104,8 +1102,8 @@ async function loadCurrentPage() {
     await initializeFactoryReports();
     return;
   }
-  if (page === 'master-data') await Promise.all([loadCatalog(), loadSkuSyncSchedule()]);
-  else await loadCatalog();
+  if (page === 'master-data') await Promise.all([loadCatalog(), loadSkuSyncSchedule(), factoryTransport.load()]);
+  else await Promise.all([loadCatalog(), factoryTransport.load()]);
   await refresh();
   await restoreBatchView();
 }
@@ -1146,11 +1144,13 @@ if ($('production-form')) $('production-form').onsubmit = e => {
   });
 };
 if ($('refresh')) $('refresh').onclick = () => run(async () => {
-  await loadCatalog();
+  await Promise.all([loadCatalog(), factoryTransport.load()]);
   if (page === 'master-data') await loadSkuSyncSchedule();
   await refresh();
   notice('Đã làm mới dữ liệu.');
 });
+if ($('add-factory-vehicle')) $('add-factory-vehicle').onclick = () => factoryTransport.edit('vehicles');
+if ($('add-factory-driver')) $('add-factory-driver').onclick = () => factoryTransport.edit('drivers');
 if ($('trace-form')) $('trace-form').onsubmit = e => { e.preventDefault(); run(async () => {
   const value = new FormData(e.target).get('code').trim(), t = await api('/api/trace?code=' + encodeURIComponent(value)), section = $('trace-result');
   const info = el('div', null, 'detail-grid'); info.append(detail('Batch', t.batch.code), detail('SKU / line', t.sku + ' · ' + t.batch.productionLine), detail('NSX / HSD', date(t.batch.productionDate) + ' / ' + date(t.batch.expirationDate)), detail('Pallet gốc', t.pallet?.code || 'Tra theo batch'), detail('Carton', t.carton?.code || '—'), detail('Serial', t.unit?.code || '—')); section.replaceChildren(info, button('Mở chi tiết lô và mapping', () => openBatch(t.batch.id)));

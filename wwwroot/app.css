@@ -1549,3 +1549,11 @@ input[readonly] {
 @media (max-width: 400px) {
   .report-filters { grid-template-columns: 1fr; }
 }
+/* Transport uses the same form controls and tables as the factory catalog. */
+.transport-dialog { width: min(640px, calc(100vw - 32px)); }
+.transport-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.transport-fields label { display: grid; gap: 6px; min-width: 0; }
+.transport-fields input, .transport-fields select { width: 100%; min-width: 0; }
+.transport-hint { grid-column: 1 / -1; margin: 0; }
+#factory-transport-tables h4 { margin: 20px 0 10px; }
+@media (max-width: 600px) { .transport-fields { grid-template-columns: 1fr; } }
