@@ -37,8 +37,7 @@ test('application shell uses the FSCM logo and exposes workflow navigation items
   assert.match(html, /<a class="brand" href="\/"[^>]*>/);
   assert.match(html, /<img class="brand-logo" src="\/fscm-logo\.png" alt="FSCM"/);
   assert.match(html, /<aside id="main-nav" class="sidebar"[^>]*>/);
-  assert.match(html, /href="\/production"><span class="nav-index">01<\/span><span>Sản xuất &amp; đóng hàng<\/span>/);
-  assert.match(html, /href="\/production-schedules"><span>Lập lịch sản xuất<\/span>/);
+  assert.match(html, /id="nav-production-group"[\s\S]*?<summary><span class="nav-index">01<\/span><span>Sản xuất<\/span><\/summary>[\s\S]*?href="\/production">Sản xuất &amp; đóng hàng<\/a>[\s\S]*?href="\/production-schedules">Lập lịch sản xuất<\/a>[\s\S]*?<\/details>/);
   assert.match(html, /href="\/issuance"><span class="nav-index">02<\/span><span>Phát hành đến kho<\/span>/);
   assert.match(html, /href="\/traceability"><span class="nav-index">03<\/span><span>Truy xuất nguồn gốc<\/span>/);
   assert.match(html, /<nav class="breadcrumbs" aria-label="Điều hướng phân cấp">/);
@@ -47,11 +46,11 @@ test('application shell uses the FSCM logo and exposes workflow navigation items
   assert.match(html, /id="login" class="panel login" hidden/);
   assert.match(html, /id="session-loading" class="panel login session-loading"/);
   for (const id of ['production', 'issuance', 'traceability', 'master-data']) assert.match(html, new RegExp(`id="${id}"`));
-  assert.match(html, /href="\/master-data"><span class="nav-index">04<\/span><span>Cấu hình Master Data<\/span>/);
+  assert.match(html, /id="nav-master-data-group"[\s\S]*?href="\/master-data">Cấu hình line và quy chuẩn sản xuất<\/a>[\s\S]*?href="\/master-data\/transport">Xe và tài xế<\/a>[\s\S]*?href="\/master-data\/synchronization">Đồng bộ dữ liệu<\/a>[\s\S]*?<\/details>/);
   assert.match(html, /href="\/reports"><span class="nav-index">05<\/span><span>Báo cáo nhà máy<\/span>/);
   assert.ok(fs.existsSync(path.join(__dirname, '../wwwroot/fscm-logo.png')));
   const program = fs.readFileSync(path.join(__dirname, '../Program.cs'), 'utf8');
-  for (const route of ['/production', '/production-schedules', '/issuance', '/traceability', '/master-data', '/reports']) assert.ok(program.includes(`app.MapGet("${route}"`));
+  for (const route of ['/production', '/production-schedules', '/issuance', '/traceability', '/master-data', '/master-data/transport', '/master-data/synchronization', '/reports']) assert.ok(program.includes(`app.MapGet("${route}"`));
 });
 test('transport controls only offer active catalog IDs and reject hand-entered names', async () => {
   const app = await setup('', '/issuance');
@@ -70,12 +69,12 @@ test('transport controls only offer active catalog IDs and reject hand-entered n
 });
 
 test('empty and failed transport lookups disable selection and offer a retry', async () => {
-  const app = await setup('', '/master-data');
+  const app = await setup('', '/master-data/transport');
   app.run("api = async () => ({ vehicles: [], drivers: [] })");
   await app.run('factoryTransport.load()');
   assert.equal(app.nodes['ready-vehicle-number'].disabled, true);
   assert.match(app.nodes['ready-vehicle-number'].textContent, /Chưa có xe/);
-  assert.ok(findLink(app.nodes['ready-transport-hint'], 'Master Data'));
+  assert.equal(findLink(app.nodes['ready-transport-hint'], 'Xe và tài xế').href, '/master-data/transport');
   app.run("api = async () => { throw new Error('offline'); }");
   await app.run('factoryTransport.load()');
   assert.match(app.nodes['factory-transport-tables'].textContent, /Chưa tải được/);
@@ -88,7 +87,7 @@ test('empty and failed transport lookups disable selection and offer a retry', a
 });
 
 test('Master Data creates drivers and edits vehicles without changing their identity', async () => {
-  const app = await setup('', '/master-data');
+  const app = await setup('', '/master-data/transport');
   app.run("globalThis.saved = []; api = async (url, method, body) => { if (method === 'POST') saved.push({url,body}); return {vehicles:[],drivers:[]}; }");
   app.nodes['add-factory-driver'].onclick();
   assert.equal(app.nodes['transport-dialog'].open, true);
@@ -107,7 +106,7 @@ test('Master Data creates drivers and edits vehicles without changing their iden
 });
 
 test('Master Data keeps server validation errors inside the open dialog', async () => {
-  const app = await setup('', '/master-data');
+  const app = await setup('', '/master-data/transport');
   app.nodes['add-factory-vehicle'].onclick();
   app.run("api = async () => { throw new Error('Biển số xe đã tồn tại'); }");
   await app.nodes['transport-form'].onsubmit({preventDefault() {}});
@@ -315,10 +314,40 @@ test('each workflow route displays only its own page content after sign-in', asy
 
   const production = await setup('', '/production');
   assert.equal(production.nodes['production-schedules'].hidden, true);
+  assert.equal(production.nodes['nav-production-group'].open, true);
   const schedules = await setup('', '/production-schedules');
   assert.equal(schedules.nodes.production.hidden, true);
   assert.equal(schedules.nodes['production-schedules'].hidden, false);
   assert.equal(schedules.nodes['nav-production-schedules'].attributes['aria-current'], 'page');
+  assert.equal(schedules.nodes['nav-production-group'].open, true);
+});
+
+test('each Master Data page opens its own submenu and only requests its own setup data', async () => {
+  const cases = [
+    ['/master-data', 'master-data', ['/api/catalog/products', '/api/standards']],
+    ['/master-data/transport', 'master-transport', ['/api/transport']],
+    ['/master-data/synchronization', 'master-sync', ['/api/catalog/sync-schedule']],
+  ];
+  for (const [path, id, expected] of cases) {
+    const { nodes, run } = await setup('', path);
+    run(`globalThis.loadedPaths = [];
+      api = async path => {
+        loadedPaths.push(path);
+        if (path === '/api/standards') return { packagingSpecs: [], lineRules: [] };
+        if (path === '/api/transport') return { vehicles: [], drivers: [] };
+        if (path === '/api/catalog/sync-schedule') return { mode: 'Interval', intervalMinutes: 30, dailyTimes: [] };
+        return [];
+      };`);
+    await run('loadCurrentPage()');
+    assert.deepEqual(JSON.parse(run('JSON.stringify(loadedPaths)')), expected);
+    for (const [, section] of cases) assert.equal(nodes[section].hidden, section !== id);
+    assert.equal(nodes['nav-' + id].attributes['aria-current'], 'page');
+    assert.equal(nodes['nav-master-data-group'].open, true);
+    assert.equal(nodes['nav-production-group'].open, false);
+  }
+  const legacy = await setup('#factory-transport', '/master-data');
+  assert.equal(legacy.nodes['master-transport'].hidden, false);
+  assert.equal(legacy.nodes['master-data'].hidden, true);
 });
 
 test('production calendar and list share the same monthly plans and open a saved plan for editing', async () => {

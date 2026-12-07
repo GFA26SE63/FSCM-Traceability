@@ -202,6 +202,8 @@ public sealed class Program
         app.MapGet("/issuance", AppShell);
         app.MapGet("/traceability", AppShell);
         app.MapGet("/master-data", AppShell);
+        app.MapGet("/master-data/transport", AppShell);
+        app.MapGet("/master-data/synchronization", AppShell);
         app.MapGet("/reports", AppShell);
         await app.RunAsync();
     }

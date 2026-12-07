@@ -1,6 +1,17 @@
 const $ = id => document.getElementById(id);
-const page = ({ '/': 'production', '/production': 'production', '/production-schedules': 'production-schedules', '/issuance': 'issuance', '/traceability': 'traceability', '/master-data': 'master-data', '/reports': 'reports' })[location.pathname] || 'production';
-const pageTitles = { production: 'Điều hành traceability', 'production-schedules': 'Lập lịch sản xuất', issuance: 'Phát hành đến kho', traceability: 'Truy xuất nguồn gốc', 'master-data': 'Cấu hình Master Data', reports: 'Báo cáo nhà máy' };
+const pagePath = location.pathname === '/master-data' && location.hash === '#factory-transport'
+  ? '/master-data/transport' : location.pathname;
+const page = ({
+  '/production': 'production', '/production-schedules': 'production-schedules', '/issuance': 'issuance',
+  '/traceability': 'traceability', '/master-data': 'master-data', '/master-data/transport': 'master-transport',
+  '/master-data/synchronization': 'master-sync', '/reports': 'reports'
+})[pagePath] || 'production';
+const pageTitles = {
+  production: 'Điều hành traceability', 'production-schedules': 'Lập lịch sản xuất', issuance: 'Phát hành đến kho',
+  traceability: 'Truy xuất nguồn gốc', 'master-data': 'Cấu hình line và quy chuẩn sản xuất',
+  'master-transport': 'Xe và tài xế', 'master-sync': 'Đồng bộ dữ liệu', reports: 'Báo cáo nhà máy'
+};
+const masterPages = ['master-data', 'master-transport', 'master-sync'];
 let batches = [], warehouses = [], catalogProducts = [], standards = { packagingSpecs: [], lineRules: [] }, editingRuleLine = 'A', ruleDraftIds = new Set(), skuPickerTarget = 'production', selected = '', busy = false, operation = null, batchView = null;
 let readyCartons = [], dispatchQuantities = new Map(), dispatchNotes = [], dispatchOperation;
 const DISPATCH_PAGE_SIZE = 10;
@@ -17,11 +28,14 @@ const dispatchStatusMap = {
 function el(tag, text, className) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (className) e.className = className; return e; }
 function notice(text, error = false) { for (const id of ['notice', 'batch-notice']) { const n = $(id); if (n) { n.textContent = text; n.className = error ? 'error' : ''; } } }
 function showPage() {
-  for (const [id, owner] of Object.entries({ 'production-overview': 'production', production: 'production', 'production-schedules': 'production-schedules', issuance: 'issuance', traceability: 'traceability', 'master-data': 'master-data', reports: 'reports' }))
-    if ($(id)) $(id).hidden = owner !== page;
-  $('stats').hidden = page === 'production-schedules';
-  for (const [id, owner] of Object.entries({ 'nav-production': 'production', 'nav-production-schedules': 'production-schedules', 'nav-issuance': 'issuance', 'nav-traceability': 'traceability', 'nav-master-data': 'master-data', 'nav-reports': 'reports' }))
-    if ($(id)) $(id).setAttribute('aria-current', owner === page ? 'page' : 'false');
+  for (const id of Object.keys(pageTitles)) {
+    $(id).hidden = id !== page;
+    $('nav-' + id).setAttribute('aria-current', id === page ? 'page' : 'false');
+  }
+  $('production-overview').hidden = page !== 'production';
+  $('stats').hidden = page === 'production-schedules' || masterPages.includes(page);
+  $('nav-production-group').open = page === 'production' || page === 'production-schedules';
+  $('nav-master-data-group').open = masterPages.includes(page);
   if ($('breadcrumb-current')) $('breadcrumb-current').textContent = pageTitles[page];
   if (page === 'issuance') setIssuanceSubtab(currentIssuanceSubtab);
 }
@@ -739,21 +753,27 @@ async function reloadStandards() {
   renderScheduleSkuOptions();
 }
 
-async function loadCatalog() {
-  const [products, whs, std] = await Promise.all([
+async function loadProductStandards() {
+  const [products, std] = await Promise.all([
     api('/api/catalog/products'),
-    api('/api/catalog/warehouses').catch(error => {
-      if (error.status === 503) return [];
-      throw error;
-    }),
     api('/api/standards').catch(() => ({ packagingSpecs: [], lineRules: [] }))
   ]);
   catalogProducts = products;
-  warehouses = whs;
   standards = std || { packagingSpecs: [], lineRules: [] };
   renderSkuOptionsForLine();
   renderStandardsDialog();
   renderScheduleSkuOptions();
+}
+
+async function loadCatalog() {
+  const [, whs] = await Promise.all([
+    loadProductStandards(),
+    api('/api/catalog/warehouses').catch(error => {
+      if (error.status === 503) return [];
+      throw error;
+    })
+  ]);
+  warehouses = whs;
   if ($('ready-destination-warehouse')) {
     const cur = $('ready-destination-warehouse').value;
     $('ready-destination-warehouse').replaceChildren(new Option('-- Chọn kho đích tiếp nhận --', ''));
@@ -1172,16 +1192,12 @@ if (page === 'production-schedules') {
 }
 
 async function loadCurrentPage() {
-  if (page === 'reports') {
-    await initializeFactoryReports();
-    return;
-  }
-  if (page === 'production-schedules') {
-    await Promise.all([loadCatalog(), loadProductionSchedules()]);
-    return;
-  }
-  if (page === 'master-data') await Promise.all([loadCatalog(), loadSkuSyncSchedule(), factoryTransport.load()]);
-  else await Promise.all([loadCatalog(), factoryTransport.load()]);
+  if (page === 'reports') return initializeFactoryReports();
+  if (page === 'production-schedules') return Promise.all([loadProductStandards(), loadProductionSchedules()]);
+  if (page === 'master-data') return loadProductStandards();
+  if (page === 'master-transport') return factoryTransport.load();
+  if (page === 'master-sync') return loadSkuSyncSchedule();
+  await Promise.all([loadCatalog(), factoryTransport.load()]);
   await refresh();
   await restoreBatchView();
 }
@@ -1224,7 +1240,6 @@ if ($('production-form')) $('production-form').onsubmit = e => {
 };
 if ($('refresh')) $('refresh').onclick = () => run(async () => {
   await Promise.all([loadCatalog(), factoryTransport.load()]);
-  if (page === 'master-data') await loadSkuSyncSchedule();
   await refresh();
   notice('Đã làm mới dữ liệu.');
 });
