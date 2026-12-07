@@ -137,6 +137,8 @@ public sealed class Program
             await service.SetLineSkusAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
         admin.MapGet("/production-schedules", (string period, DateOnly date, ProductionService service, CancellationToken ct) =>
             service.SchedulesAsync(period, date, ct));
+        admin.MapGet("/production-schedules/calendar", (DateOnly month, ProductionService service, CancellationToken ct) =>
+            service.ScheduleCalendarAsync(month, ct));
         admin.MapPost("/production-schedules", async (SaveProductionSchedule request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.SaveScheduleAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
         admin.MapDelete("/production-schedules/{id:guid}", async (Guid id, ProductionService service, CancellationToken ct) =>
@@ -196,6 +198,7 @@ public sealed class Program
             return Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html");
         }
         app.MapGet("/production", AppShell).WithMetadata(offline);
+        app.MapGet("/production-schedules", AppShell);
         app.MapGet("/issuance", AppShell);
         app.MapGet("/traceability", AppShell);
         app.MapGet("/master-data", AppShell);

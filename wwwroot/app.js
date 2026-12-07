@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
-const page = ({ '/': 'production', '/production': 'production', '/issuance': 'issuance', '/traceability': 'traceability', '/master-data': 'master-data', '/reports': 'reports' })[location.pathname] || 'production';
-const pageTitles = { production: 'Điều hành traceability', issuance: 'Phát hành đến kho', traceability: 'Truy xuất nguồn gốc', 'master-data': 'Cấu hình Master Data', reports: 'Báo cáo nhà máy' };
+const page = ({ '/': 'production', '/production': 'production', '/production-schedules': 'production-schedules', '/issuance': 'issuance', '/traceability': 'traceability', '/master-data': 'master-data', '/reports': 'reports' })[location.pathname] || 'production';
+const pageTitles = { production: 'Điều hành traceability', 'production-schedules': 'Lập lịch sản xuất', issuance: 'Phát hành đến kho', traceability: 'Truy xuất nguồn gốc', 'master-data': 'Cấu hình Master Data', reports: 'Báo cáo nhà máy' };
 let batches = [], warehouses = [], catalogProducts = [], standards = { packagingSpecs: [], lineRules: [] }, editingRuleLine = 'A', ruleDraftIds = new Set(), skuPickerTarget = 'production', selected = '', busy = false, operation = null, batchView = null;
 let readyCartons = [], dispatchQuantities = new Map(), dispatchNotes = [], dispatchOperation;
 const DISPATCH_PAGE_SIZE = 10;
@@ -17,9 +17,10 @@ const dispatchStatusMap = {
 function el(tag, text, className) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (className) e.className = className; return e; }
 function notice(text, error = false) { for (const id of ['notice', 'batch-notice']) { const n = $(id); if (n) { n.textContent = text; n.className = error ? 'error' : ''; } } }
 function showPage() {
-  for (const [id, owner] of Object.entries({ 'production-overview': 'production', production: 'production', 'production-schedules': 'production', issuance: 'issuance', traceability: 'traceability', 'master-data': 'master-data', reports: 'reports' }))
+  for (const [id, owner] of Object.entries({ 'production-overview': 'production', production: 'production', 'production-schedules': 'production-schedules', issuance: 'issuance', traceability: 'traceability', 'master-data': 'master-data', reports: 'reports' }))
     if ($(id)) $(id).hidden = owner !== page;
-  for (const [id, owner] of Object.entries({ 'nav-production': 'production', 'nav-issuance': 'issuance', 'nav-traceability': 'traceability', 'nav-master-data': 'master-data', 'nav-reports': 'reports' }))
+  $('stats').hidden = page === 'production-schedules';
+  for (const [id, owner] of Object.entries({ 'nav-production': 'production', 'nav-production-schedules': 'production-schedules', 'nav-issuance': 'issuance', 'nav-traceability': 'traceability', 'nav-master-data': 'master-data', 'nav-reports': 'reports' }))
     if ($(id)) $(id).setAttribute('aria-current', owner === page ? 'page' : 'false');
   if ($('breadcrumb-current')) $('breadcrumb-current').textContent = pageTitles[page];
   if (page === 'issuance') setIssuanceSubtab(currentIssuanceSubtab);
@@ -972,11 +973,16 @@ if ($('sku-sync-form')) {
   };
 }
 
-let scheduleRows = [], scheduleLoad = 0;
+let scheduleRows = null, scheduleLoad = 0, scheduleView = 'calendar';
+const schedulePeriods = { day: 'Ngày', week: 'Tuần', month: 'Tháng', year: 'Năm' };
 const scheduleDate = $('schedule-date');
-scheduleDate.value = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+const scheduleMonth = $('schedule-view-month');
+const todayInVietnam = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+const scheduleUtcDate = value => new Date(value + 'T00:00:00Z');
+const scheduleIso = value => value.toISOString().slice(0, 10);
 
 function renderScheduleSkuOptions() {
+  if (page !== 'production-schedules') return;
   const select = $('schedule-sku');
   const previous = select.value;
   const productIds = new Set(standards.packagingSpecs.filter(spec => spec.cartonsPerBatch).map(spec => spec.productId));
@@ -988,71 +994,196 @@ function renderScheduleSkuOptions() {
 
 function updateScheduleTotal() {
   const productId = $('schedule-sku').value;
-  const cartons = scheduleRows.find(row => row.productId === productId)?.cartonsPerBatch
+  const cartons = selectedSchedule()?.cartonsPerBatch
     ?? standards.packagingSpecs.find(spec => spec.productId === productId)?.cartonsPerBatch;
   $('schedule-total').textContent = cartons
     ? cartons + ' thùng/mẻ · ' + (cartons * Number($('schedule-count').value)).toLocaleString('vi-VN') + ' thùng dự kiến'
     : '';
 }
 
-async function loadProductionSchedules() {
-  const token = ++scheduleLoad;
-  if (!scheduleDate.value) {
-    scheduleRows = [];
-    $('schedule-rows').replaceChildren();
-    updateScheduleTotal();
-    return;
+function selectedSchedule() {
+  const day = scheduleDate.value;
+  const period = $('schedule-period').value;
+  if (!day || !scheduleDate.validity.valid) return;
+  let start = day;
+  if (period === 'week') {
+    const monday = scheduleUtcDate(day);
+    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+    start = scheduleIso(monday);
   }
-  const period = $('schedule-period').value || 'day';
-  const params = new URLSearchParams({ period, date: scheduleDate.value });
-  const rows = await api('/api/production-schedules?' + params);
-  if (token !== scheduleLoad) return;
-  scheduleRows = rows;
-  $('schedule-rows').replaceChildren(rows.length ? table(
-    ['Kỳ bắt đầu', 'SKU · Sản phẩm', 'Số mẻ', 'Thùng / mẻ', 'Tổng thùng dự kiến', 'Thao tác'],
-    rows.map(row => {
-      const actions = el('div', null, 'row-actions');
-      actions.append(button('Sửa', async () => {
-        $('schedule-sku').value = row.productId;
-        $('schedule-count').value = row.batchCount;
-        updateScheduleTotal();
-        $('schedule-count').focus();
-      }, 'btn-sm'), button('Xóa', async () => {
-        if (!await confirmAction({ title: 'Xóa lịch sản xuất', message: row.sku + ' · ' + date(row.startDate), confirmLabel: 'Xóa lịch' })) return;
-        await api('/api/production-schedules/' + row.id, 'DELETE');
-        await loadProductionSchedules();
-      }, 'btn-sm'));
-      return [date(row.startDate), row.sku + ' · ' + row.productName, row.batchCount, row.cartonsPerBatch, row.cartonCount, actions];
-    })) : el('p', 'Chưa có lịch sản xuất trong kỳ này.', 'muted'));
+  if (period === 'month') start = day.slice(0, 7) + '-01';
+  if (period === 'year') start = day.slice(0, 4) + '-01-01';
+  return scheduleRows?.find(row => row.period === period && row.startDate === start && row.productId === $('schedule-sku').value);
+}
+
+function syncScheduleCount() {
+  $('schedule-count').value = selectedSchedule()?.batchCount ?? 1;
   updateScheduleTotal();
 }
 
-$('schedule-period').onchange = scheduleDate.onchange = () => void loadProductionSchedules().catch(error => notice(error.message, true));
-$('schedule-sku').onchange = () => {
-  $('schedule-count').value = scheduleRows.find(row => row.productId === $('schedule-sku').value)?.batchCount ?? 1;
+function editSchedule(row) {
+  $('schedule-period').value = row.period;
+  scheduleDate.value = row.startDate;
+  $('schedule-sku').value = row.productId;
+  $('schedule-count').value = row.batchCount;
   updateScheduleTotal();
-};
-$('schedule-count').oninput = updateScheduleTotal;
-$('production-schedule-form').onsubmit = event => {
-  event.preventDefault();
-  void run(async () => {
-    await api('/api/production-schedules', 'POST', { period: $('schedule-period').value, date: scheduleDate.value,
-      productId: $('schedule-sku').value, batchCount: Number($('schedule-count').value) });
-    await loadProductionSchedules();
-    notice('Đã lưu lịch sản xuất.');
-  });
-};
+  $('schedule-count').focus();
+}
+
+function renderScheduleList(rows) {
+  if (!rows.length) return el('p', 'Chưa có kế hoạch trong tháng này.', 'empty');
+  return table(['Kỳ', 'Bắt đầu', 'SKU · Sản phẩm', 'Số mẻ', 'Thùng / mẻ', 'Tổng thùng', 'Thao tác'],
+    rows.map(row => {
+      const actions = el('div', null, 'row-actions');
+      actions.append(button('Sửa', () => editSchedule(row), 'btn-sm'), button('Xóa', async () => {
+        if (!await confirmAction({ title: 'Xóa lịch sản xuất', message: row.sku + ' · ' + date(row.startDate), confirmLabel: 'Xóa lịch' })) return;
+        await api('/api/production-schedules/' + row.id, 'DELETE');
+        await loadProductionSchedules();
+        syncScheduleCount();
+      }, 'btn-sm'));
+      return [schedulePeriods[row.period], date(row.startDate), row.sku + ' · ' + row.productName, row.batchCount, row.cartonsPerBatch, row.cartonCount, actions];
+    }));
+}
+
+function renderScheduleCalendar(rows, month) {
+  const first = scheduleUtcDate(month + '-01');
+  const offset = (first.getUTCDay() + 6) % 7;
+  const last = new Date(first);
+  last.setUTCMonth(first.getUTCMonth() + 1, 0);
+  const byDay = new Map();
+  for (const row of rows) {
+    const key = row.startDate.startsWith(month) ? Number(row.startDate.slice(8)) : 1;
+    if (!byDay.has(key)) byDay.set(key, []);
+    byDay.get(key).push(row);
+  }
+  const today = todayInVietnam();
+  const weeks = [];
+  for (let start = 1 - offset; start <= last.getUTCDate(); start += 7) {
+    const week = [];
+    for (let day = start; day < start + 7; day++) {
+      const cell = el('div', null, 'schedule-day');
+      week.push(cell);
+      if (day < 1 || day > last.getUTCDate()) continue;
+      const iso = month + '-' + String(day).padStart(2, '0');
+      const add = button(String(day), () => {
+        $('schedule-period').value = 'day';
+        scheduleDate.value = iso;
+        syncScheduleCount();
+        $('schedule-sku').focus();
+      }, 'schedule-day-number');
+      add.setAttribute('aria-label', 'Lập lịch ngày ' + date(iso));
+      if (iso === today) add.setAttribute('aria-current', 'date');
+      cell.append(add);
+      for (const row of byDay.get(day) ?? []) {
+        const entry = button(null, () => editSchedule(row), 'schedule-entry');
+        entry.append(el('strong', row.sku), el('span', schedulePeriods[row.period] + ' · ' + row.batchCount + ' mẻ · ' + row.cartonCount + ' thùng'));
+        entry.title = row.productName + ' · ' + date(row.startDate);
+        cell.append(entry);
+      }
+    }
+    weeks.push(week);
+  }
+  const calendar = table(['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'], weeks);
+  calendar.classList.add('schedule-calendar');
+  calendar.querySelector('table').setAttribute('aria-label', 'Lịch sản xuất tháng ' + month.split('-').reverse().join('/'));
+  return calendar;
+}
+
+function renderSchedules() {
+  const output = $('schedule-rows');
+  if (scheduleRows === null) return;
+  output.replaceChildren(scheduleView === 'calendar'
+    ? renderScheduleCalendar(scheduleRows, scheduleMonth.value)
+    : renderScheduleList(scheduleRows));
+}
+
+async function loadProductionSchedules() {
+  const token = ++scheduleLoad;
+  const month = scheduleMonth.value;
+  scheduleRows = null;
+  const output = $('schedule-rows');
+  if (!month || !scheduleMonth.validity.valid) {
+    output.replaceChildren(el('p', 'Chọn tháng để xem kế hoạch.', 'empty'));
+    return;
+  }
+  $('schedule-prev-month').disabled = month === '0001-01';
+  $('schedule-next-month').disabled = month === '9999-12';
+  output.replaceChildren(el('p', 'Đang tải lịch sản xuất…', 'empty'));
+  try {
+    const rows = await api('/api/production-schedules/calendar?month=' + month + '-01');
+    if (token !== scheduleLoad) return;
+    scheduleRows = rows;
+    renderSchedules();
+    updateScheduleTotal();
+  } catch (error) {
+    if (token !== scheduleLoad) return;
+    output.replaceChildren(el('p', 'Không tải được lịch sản xuất.', 'empty'));
+    throw error;
+  }
+}
+
+if (page === 'production-schedules') {
+  scheduleDate.value = todayInVietnam();
+  scheduleMonth.value = scheduleDate.value.slice(0, 7);
+  async function browseScheduleMonth(month, formDate = month + '-01') {
+    scheduleMonth.value = month;
+    if (month && scheduleDate.value.slice(0, 7) !== month) scheduleDate.value = formDate;
+    try {
+      await loadProductionSchedules();
+      if (month === scheduleMonth.value && scheduleRows !== null) syncScheduleCount();
+    } catch (error) {
+      notice(error.message, true);
+    }
+  }
+  function moveScheduleMonth(delta) {
+    if (!scheduleMonth.value || !scheduleMonth.validity.valid) return;
+    const first = scheduleUtcDate(scheduleMonth.value + '-01');
+    first.setUTCMonth(first.getUTCMonth() + delta);
+    return browseScheduleMonth(scheduleIso(first).slice(0, 7));
+  }
+  for (const mode of ['calendar', 'list']) {
+    $('schedule-' + mode + '-view').onclick = () => {
+      scheduleView = mode;
+      for (const view of ['calendar', 'list']) {
+        const toggle = $('schedule-' + view + '-view');
+        toggle.classList.toggle('active', view === mode);
+        toggle.setAttribute('aria-pressed', String(view === mode));
+      }
+      renderSchedules();
+    };
+  }
+  $('schedule-prev-month').onclick = () => moveScheduleMonth(-1);
+  $('schedule-next-month').onclick = () => moveScheduleMonth(1);
+  $('schedule-current-month').onclick = () => browseScheduleMonth(todayInVietnam().slice(0, 7), todayInVietnam());
+  scheduleMonth.onchange = () => browseScheduleMonth(scheduleMonth.value);
+  scheduleDate.onchange = () => scheduleDate.validity.valid && scheduleMonth.value !== scheduleDate.value.slice(0, 7)
+    ? browseScheduleMonth(scheduleDate.value.slice(0, 7)) : syncScheduleCount();
+  $('schedule-period').onchange = $('schedule-sku').onchange = syncScheduleCount;
+  $('schedule-count').oninput = updateScheduleTotal;
+  $('production-schedule-form').onsubmit = event => {
+    event.preventDefault();
+    return run(async () => {
+      await api('/api/production-schedules', 'POST', { period: $('schedule-period').value, date: scheduleDate.value,
+        productId: $('schedule-sku').value, batchCount: Number($('schedule-count').value) });
+      await loadProductionSchedules();
+      notice('Đã lưu lịch sản xuất.');
+    });
+  };
+}
 
 async function loadCurrentPage() {
   if (page === 'reports') {
     await initializeFactoryReports();
     return;
   }
+  if (page === 'production-schedules') {
+    await Promise.all([loadCatalog(), loadProductionSchedules()]);
+    return;
+  }
   if (page === 'master-data') await Promise.all([loadCatalog(), loadSkuSyncSchedule(), factoryTransport.load()]);
   else await Promise.all([loadCatalog(), factoryTransport.load()]);
   await refresh();
   await restoreBatchView();
-  if (page === 'production') { renderScheduleSkuOptions(); await loadProductionSchedules(); }
 }
 if ($('login-form')) $('login-form').onsubmit = e => { e.preventDefault(); run(async () => { const data = Object.fromEntries(new FormData(e.target)); const user = await api('/api/session/login', 'POST', data); e.target.reset(); signedIn(user); await loadCurrentPage(); notice(''); }); };
 
@@ -1095,7 +1226,6 @@ if ($('refresh')) $('refresh').onclick = () => run(async () => {
   await Promise.all([loadCatalog(), factoryTransport.load()]);
   if (page === 'master-data') await loadSkuSyncSchedule();
   await refresh();
-  if (page === 'production') await loadProductionSchedules();
   notice('Đã làm mới dữ liệu.');
 });
 if ($('add-factory-vehicle')) $('add-factory-vehicle').onclick = () => factoryTransport.edit('vehicles');

@@ -21,6 +21,20 @@ public sealed partial class ProductionService
             .Where(x => x.Period == period && x.StartDate == start).OrderBy(x => x.Sku).ToArrayAsync(ct);
     }
 
+    public Task<FactoryProductionSchedule[]> ScheduleCalendarAsync(DateOnly month, CancellationToken ct)
+    {
+        var first = PeriodStart("month", month);
+        var last = new DateOnly(month.Year, month.Month, DateTime.DaysInMonth(month.Year, month.Month));
+        var firstWeek = PeriodStart("week", first);
+        var firstYear = PeriodStart("year", first);
+        return source.Set<FactoryProductionSchedule>().AsNoTracking()
+            .Where(x => x.Period == "day" && x.StartDate >= first && x.StartDate <= last
+                || x.Period == "week" && x.StartDate >= firstWeek && x.StartDate <= last
+                || x.Period == "month" && x.StartDate == first
+                || x.Period == "year" && x.StartDate == firstYear)
+            .OrderBy(x => x.StartDate).ThenBy(x => x.Period).ThenBy(x => x.Sku).ToArrayAsync(ct);
+    }
+
     public Task<FactoryProductionSchedule> SaveScheduleAsync(SaveProductionSchedule request, Guid actor, string token, CancellationToken ct) =>
         AtomicResult(async () =>
         {

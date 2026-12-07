@@ -1557,3 +1557,29 @@ input[readonly] {
 .transport-hint { grid-column: 1 / -1; margin: 0; }
 #factory-transport-tables h4 { margin: 20px 0 10px; }
 @media (max-width: 600px) { .transport-fields { grid-template-columns: 1fr; } }
+
+#nav-production-schedules { padding-inline-start: 18px; }
+.schedule-browser { margin-top: 28px; padding-top: 20px; border-top: 1px solid #dce5e7; }
+.schedule-toolbar { flex-wrap: wrap; gap: 10px; }
+.schedule-month-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 0 0 16px; }
+.schedule-month-controls label { display: grid; gap: 5px; }
+.schedule-month-controls button { min-width: 42px; }
+.schedule-calendar table { width: 100%; min-width: 620px; table-layout: fixed; }
+.schedule-calendar td { padding: 0; vertical-align: top; border: 1px solid #dce5e7; }
+.schedule-calendar th { text-align: center; }
+.schedule-day { min-height: 84px; padding: 5px; display: grid; align-content: start; gap: 4px; }
+.schedule-day-number { justify-self: start; min-width: 32px; min-height: 32px; padding: 2px 5px; }
+.schedule-day-number[aria-current="date"] { background: #116b5c; border-color: #116b5c; color: #fff; }
+.schedule-entry {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 5px 6px;
+  background: #eaf7f3;
+  border-color: #c4e3da;
+  color: #11483e;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.schedule-entry span { font-size: 11px; line-height: 1.35; }
