@@ -4,11 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
-    <link rel="stylesheet" href="/app.css?v=factory-reports-4" />
+    <link rel="stylesheet" href="/app.css?v=production-schedules-1" />
     <script src="/report-workbook.js" defer></script>
     <script src="/reports.js?v=factory-reports-4" defer></script>
     <script src="/transport.js?v=1" defer></script>
-    <script src="/app.js?v=factory-cartons-1" defer></script>
+    <script src="/app.js?v=production-schedules-1" defer></script>
   </head>
   <body>
     <header>
@@ -25,6 +25,7 @@
       <div class="sidebar-title">ĐIỀU HÀNH NHÀ MÁY</div>
       <nav class="sidebar-menu">
         <a id="nav-production" href="/production"><span class="nav-index">01</span><span>Sản xuất &amp; đóng hàng</span></a>
+        <a id="nav-production-schedules" href="/production-schedules"><span>Lập lịch sản xuất</span></a>
         <a id="nav-issuance" href="/issuance"><span class="nav-index">02</span><span>Phát hành đến kho</span></a>
         <a id="nav-traceability" href="/traceability"><span class="nav-index">03</span><span>Truy xuất nguồn gốc</span></a>
         <a id="nav-master-data" href="/master-data"><span class="nav-index">04</span><span>Cấu hình Master Data</span></a>
@@ -138,12 +139,12 @@
             </div>
           </form>
         </section>
-        <section id="production-schedules" class="panel workflow-section">
-          <div class="section-title"><h2>Lịch sản xuất theo SKU</h2></div>
+        <section id="production-schedules" class="panel workflow-section" hidden>
+          <div class="section-title"><h1>Lập lịch sản xuất</h1></div>
           <form id="production-schedule-form">
             <div class="fields">
               <label>Kỳ<select id="schedule-period"><option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option><option value="year">Năm</option></select></label>
-              <label>Ngày thuộc kỳ<input id="schedule-date" type="date" required /></label>
+              <label>Ngày thuộc kỳ<input id="schedule-date" type="date" min="0001-01-01" max="9999-12-31" required /></label>
               <label>SKU<select id="schedule-sku" required></select></label>
               <label>Số mẻ<input id="schedule-count" type="number" min="1" max="9999" step="1" value="1" required /></label>
             </div>
@@ -152,7 +153,22 @@
               <button class="primary">Lưu lịch sản xuất</button>
             </div>
           </form>
-          <div id="schedule-rows" class="table-wrap" aria-live="polite"></div>
+          <div class="schedule-browser">
+            <div class="section-title schedule-toolbar">
+              <h2>Kế hoạch theo SKU</h2>
+              <div class="issuance-subtabs" role="group" aria-label="Kiểu xem kế hoạch">
+                <button type="button" class="subtab-btn active" id="schedule-calendar-view" aria-pressed="true">Lịch</button>
+                <button type="button" class="subtab-btn" id="schedule-list-view" aria-pressed="false">Danh sách</button>
+              </div>
+            </div>
+            <div class="schedule-month-controls">
+              <button type="button" id="schedule-prev-month" aria-label="Tháng trước">‹</button>
+              <label>Tháng xem<input type="month" id="schedule-view-month" min="0001-01" max="9999-12" required /></label>
+              <button type="button" id="schedule-next-month" aria-label="Tháng sau">›</button>
+              <button type="button" id="schedule-current-month">Tháng này</button>
+            </div>
+            <div id="schedule-rows" aria-live="polite"></div>
+          </div>
         </section>
         <section id="issuance" class="panel workflow-section">
           <div class="section-title">

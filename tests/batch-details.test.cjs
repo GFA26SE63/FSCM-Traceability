@@ -5,12 +5,13 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 class Element {
-  constructor(tag) { this.tagName = tag; this.children = []; this.value = ''; this.hidden = false; this.open = false; this.attributes = {}; this.events = {}; this.style = {}; this._text = ''; this.classList = { add() {}, remove() {} }; }
+  constructor(tag) { this.tagName = tag; this.children = []; this.value = ''; this.hidden = false; this.open = false; this.attributes = {}; this.events = {}; this.style = {}; this.validity = { valid: true }; this._text = ''; this.classList = { add() {}, remove() {}, toggle() {} }; }
   set textContent(value) { this._text = String(value); this.children = []; }
   get textContent() { return this._text + this.children.map(c => c.textContent || '').join(''); }
   append(...children) { this.children.push(...children); }
   prepend(...children) { this.children.unshift(...children); }
   replaceChildren(...children) { this._text = ''; this.children = children; }
+  querySelector(tag) { return this.children.find(child => child.tagName === tag); }
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, fn) { (this.events[name] ??= []).push(fn); }
   showModal() { this.open = true; }
@@ -37,6 +38,7 @@ test('application shell uses the FSCM logo and exposes workflow navigation items
   assert.match(html, /<img class="brand-logo" src="\/fscm-logo\.png" alt="FSCM"/);
   assert.match(html, /<aside id="main-nav" class="sidebar"[^>]*>/);
   assert.match(html, /href="\/production"><span class="nav-index">01<\/span><span>Sản xuất &amp; đóng hàng<\/span>/);
+  assert.match(html, /href="\/production-schedules"><span>Lập lịch sản xuất<\/span>/);
   assert.match(html, /href="\/issuance"><span class="nav-index">02<\/span><span>Phát hành đến kho<\/span>/);
   assert.match(html, /href="\/traceability"><span class="nav-index">03<\/span><span>Truy xuất nguồn gốc<\/span>/);
   assert.match(html, /<nav class="breadcrumbs" aria-label="Điều hướng phân cấp">/);
@@ -49,7 +51,7 @@ test('application shell uses the FSCM logo and exposes workflow navigation items
   assert.match(html, /href="\/reports"><span class="nav-index">05<\/span><span>Báo cáo nhà máy<\/span>/);
   assert.ok(fs.existsSync(path.join(__dirname, '../wwwroot/fscm-logo.png')));
   const program = fs.readFileSync(path.join(__dirname, '../Program.cs'), 'utf8');
-  for (const route of ['/production', '/issuance', '/traceability', '/master-data', '/reports']) assert.ok(program.includes(`app.MapGet("${route}"`));
+  for (const route of ['/production', '/production-schedules', '/issuance', '/traceability', '/master-data', '/reports']) assert.ok(program.includes(`app.MapGet("${route}"`));
 });
 test('transport controls only offer active catalog IDs and reject hand-entered names', async () => {
   const app = await setup('', '/issuance');
@@ -310,6 +312,44 @@ test('each workflow route displays only its own page content after sign-in', asy
   assert.equal(traceability.nodes.issuance.hidden, true);
   assert.equal(traceability.nodes['nav-traceability'].attributes['aria-current'], 'page');
   assert.equal(traceability.nodes['breadcrumb-current'].textContent, 'Truy xuất nguồn gốc');
+
+  const production = await setup('', '/production');
+  assert.equal(production.nodes['production-schedules'].hidden, true);
+  const schedules = await setup('', '/production-schedules');
+  assert.equal(schedules.nodes.production.hidden, true);
+  assert.equal(schedules.nodes['production-schedules'].hidden, false);
+  assert.equal(schedules.nodes['nav-production-schedules'].attributes['aria-current'], 'page');
+});
+
+test('production calendar and list share the same monthly plans and open a saved plan for editing', async () => {
+  const { nodes, run } = await setup('', '/production-schedules');
+  nodes['schedule-view-month'].value = '2026-12';
+  nodes['schedule-date'].value = '2026-12-01';
+  run(`globalThis.reads = [];
+    api = async (path, method, body) => {
+      reads.push({ path, method, body });
+      return path.includes('2026-12-01') ? [
+        {id:'week-1', period:'week', productId:'p1', startDate:'2026-11-30', sku:'SKU001', productName:'Sữa', batchCount:2, cartonsPerBatch:20, cartonCount:40},
+        {id:'day-1', period:'day', productId:'p2', startDate:'2026-12-07', sku:'SKU002', productName:'Bánh', batchCount:1, cartonsPerBatch:24, cartonCount:24},
+      ] : [];
+    };`);
+  await run('loadProductionSchedules()');
+  const output = nodes['schedule-rows'];
+  assert.match(output.textContent, /Thứ 2/);
+  assert.match(output.textContent, /SKU001Tuần · 2 mẻ · 40 thùng/);
+  await find(output, 'SKU001Tuần · 2 mẻ · 40 thùng').onclick();
+  assert.equal(nodes['schedule-date'].value, '2026-11-30');
+  assert.equal(nodes['schedule-period'].value, 'week');
+  assert.equal(nodes['schedule-count'].value, 2);
+  assert.match(nodes['schedule-total'].textContent, /20 thùng\/mẻ/);
+  nodes['schedule-list-view'].onclick();
+  assert.equal(nodes['schedule-list-view'].attributes['aria-pressed'], 'true');
+  assert.match(output.textContent, /30\/11\/2026SKU001 · Sữa/);
+  assert.match(output.textContent, /07\/12\/2026SKU002 · Bánh/);
+  assert.equal(run('reads.length'), 1);
+  await nodes['schedule-next-month'].onclick();
+  assert.equal(run('reads[1].path'), '/api/production-schedules/calendar?month=2027-01-01');
+  assert.match(output.textContent, /Chưa có kế hoạch trong tháng này/);
 });
 
 test('clicking the actual batch detail action opens a visible dialog and loads persisted mapping', async () => {
