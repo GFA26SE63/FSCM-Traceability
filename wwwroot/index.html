@@ -4,11 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
-    <link rel="stylesheet" href="/app.css?v=production-schedules-1" />
+    <link rel="stylesheet" href="/app.css?v=factory-navigation-1" />
     <script src="/report-workbook.js" defer></script>
     <script src="/reports.js?v=factory-reports-4" defer></script>
-    <script src="/transport.js?v=1" defer></script>
-    <script src="/app.js?v=production-schedules-1" defer></script>
+    <script src="/transport.js?v=2" defer></script>
+    <script src="/app.js?v=factory-navigation-1" defer></script>
   </head>
   <body>
     <header>
@@ -24,11 +24,23 @@
     <aside id="main-nav" class="sidebar" aria-label="Quy trình traceability" hidden>
       <div class="sidebar-title">ĐIỀU HÀNH NHÀ MÁY</div>
       <nav class="sidebar-menu">
-        <a id="nav-production" href="/production"><span class="nav-index">01</span><span>Sản xuất &amp; đóng hàng</span></a>
-        <a id="nav-production-schedules" href="/production-schedules"><span>Lập lịch sản xuất</span></a>
+        <details id="nav-production-group" class="nav-group">
+          <summary><span class="nav-index">01</span><span>Sản xuất</span></summary>
+          <div class="nav-submenu">
+            <a id="nav-production" href="/production">Sản xuất &amp; đóng hàng</a>
+            <a id="nav-production-schedules" href="/production-schedules">Lập lịch sản xuất</a>
+          </div>
+        </details>
         <a id="nav-issuance" href="/issuance"><span class="nav-index">02</span><span>Phát hành đến kho</span></a>
         <a id="nav-traceability" href="/traceability"><span class="nav-index">03</span><span>Truy xuất nguồn gốc</span></a>
-        <a id="nav-master-data" href="/master-data"><span class="nav-index">04</span><span>Cấu hình Master Data</span></a>
+        <details id="nav-master-data-group" class="nav-group">
+          <summary><span class="nav-index">04</span><span>Master Data</span></summary>
+          <div class="nav-submenu">
+            <a id="nav-master-data" href="/master-data">Cấu hình line và quy chuẩn sản xuất</a>
+            <a id="nav-master-transport" href="/master-data/transport">Xe và tài xế</a>
+            <a id="nav-master-sync" href="/master-data/synchronization">Đồng bộ dữ liệu</a>
+          </div>
+        </details>
         <a id="nav-reports" href="/reports"><span class="nav-index">05</span><span>Báo cáo nhà máy</span></a>
       </nav>
       <p class="sidebar-note">Quản lý lô và hành trình thùng carton từ nhà máy đến kho.</p>
@@ -328,17 +340,10 @@
           </form>
           <div id="trace-result"></div>
         </section>
-        <section id="master-data" class="panel workflow-section">
-          <div class="section-title">
-            <div>
-              <span class="eyebrow">04 · CẤU HÌNH MASTER DATA</span>
-              <h2>Danh mục &amp; Quy chuẩn nhà máy</h2>
-            </div>
-            <span class="pill">Sản xuất &amp; vận chuyển</span>
-          </div>
-
+        <section id="master-sync" class="panel workflow-section" hidden>
+          <div class="section-title"><h1>Đồng bộ dữ liệu</h1></div>
           <div class="master-block">
-            <h3>Lịch đồng bộ SKU</h3>
+            <h2>Lịch đồng bộ SKU</h2>
             <form id="sku-sync-form" class="standards-form">
               <label>Kiểu lịch
                 <select id="sku-sync-mode">
@@ -374,22 +379,26 @@
               </div>
             </dialog>
           </div>
+        </section>
 
-          <div id="factory-transport" class="master-block">
-            <div class="section-title">
-              <div><h3>Danh mục xe &amp; tài xế</h3><p class="muted">Khai báo một lần, chọn khi lập phiếu xuất xưởng hoặc xuất bù hàng thiếu.</p></div>
-              <div class="row-actions"><button id="add-factory-vehicle" type="button" class="primary">Thêm xe</button><button id="add-factory-driver" type="button">Thêm tài xế</button></div>
-            </div>
-            <div id="factory-transport-tables" aria-live="polite"></div>
+        <section id="master-transport" class="panel workflow-section" hidden>
+          <div id="factory-transport" class="section-title">
+            <h1>Xe và tài xế</h1>
+            <div class="row-actions"><button id="add-factory-vehicle" type="button" class="primary">Thêm xe</button><button id="add-factory-driver" type="button">Thêm tài xế</button></div>
           </div>
+          <div id="factory-transport-tables" aria-live="polite"></div>
+        </section>
+
+        <section id="master-data" class="panel workflow-section" hidden>
+          <div class="section-title"><h1>Cấu hình line và quy chuẩn sản xuất</h1></div>
           <div class="master-block">
-            <h3>1. Danh sách Line sản xuất (Cấu hình Line – SKU)</h3>
+            <h2>Line sản xuất</h2>
             <p class="muted">Nhấn &quot;Cấu hình SKU&quot; ở từng line để mở bảng chọn các SKU được phép sản xuất trên line đó. Line chưa cấu hình sẽ hiển thị tất cả SKU.</p>
             <div id="line-rules-summary" class="table-wrap"></div>
           </div>
 
           <div class="master-block">
-            <h3>2. Quy chuẩn đóng gói theo SKU</h3>
+            <h2>Quy chuẩn đóng gói theo SKU</h2>
             <p class="muted">Khai báo số lượng chuẩn để hệ thống tự động điền và khóa khi tạo lô sản xuất.</p>
             <form id="packaging-spec-form" class="standards-form">
               <div class="wide picker-field">
