@@ -77,6 +77,7 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         d.Property(x => x.SplitFromPalletCode).HasMaxLength(100);
         d.Property(x => x.SplitRequestHash).HasMaxLength(64);
         d.Property(x => x.Code).HasMaxLength(80);
+        d.Property(x => x.RequestHash).HasMaxLength(64);
         d.HasIndex(x => x.Code).IsUnique();
         d.HasIndex(x => x.OriginalReceiptId);
         d.HasIndex(x => x.OriginalPalletId);
@@ -100,6 +101,16 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         spec.HasKey(x => x.ProductId);
         spec.Property(x => x.Sku).HasMaxLength(50);
         spec.Property(x => x.ProductName).HasMaxLength(300);
+        var schedule = model.Entity<FactoryProductionSchedule>();
+        schedule.ToTable("FACTORY_PRODUCTION_SCHEDULE", t => {
+            t.HasCheckConstraint("CK_FACTORY_SCHEDULE_Period", "\"Period\" IN ('day','week','month','year')");
+            t.HasCheckConstraint("CK_FACTORY_SCHEDULE_Counts", "\"BatchCount\" BETWEEN 1 AND 9999 AND \"CartonsPerBatch\" BETWEEN 1 AND 9999");
+        });
+        schedule.HasKey(x => x.Id);
+        schedule.HasIndex(x => new { x.Period, x.StartDate, x.ProductId }).IsUnique();
+        schedule.Property(x => x.Period).HasMaxLength(5);
+        schedule.Property(x => x.Sku).HasMaxLength(50);
+        schedule.Property(x => x.ProductName).HasMaxLength(300);
         var rule = model.Entity<FactoryLineSkuRule>();
         rule.ToTable("FACTORY_LINE_SKU_RULE", t =>
             t.HasCheckConstraint("CK_FACTORY_LINE_SKU_Line", "\"ProductionLine\" IN ('A','B','C','D')"));
