@@ -113,6 +113,10 @@ namespace Fscm.Traceability.Migrations
                     b.Property<int>("PalletCount")
                         .HasColumnType("integer");
 
+                    b.Property<string>("RequestHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("SplitFromPalletCode")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -328,6 +332,12 @@ namespace Fscm.Traceability.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("BatchCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CartonsPerBatch")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(80)
@@ -414,6 +424,58 @@ namespace Fscm.Traceability.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Fscm.Traceability.Models.FactoryProductionSchedule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("BatchCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CartonsPerBatch")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Period")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProductName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Sku")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Period", "StartDate", "ProductId")
+                        .IsUnique();
+
+                    b.ToTable("FACTORY_PRODUCTION_SCHEDULE", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_FACTORY_SCHEDULE_Counts", "\"BatchCount\" BETWEEN 1 AND 9999 AND \"CartonsPerBatch\" BETWEEN 1 AND 9999");
+
+                            t.HasCheckConstraint("CK_FACTORY_SCHEDULE_Period", "\"Period\" IN ('day','week','month','year')");
+                        });
+                });
+
             modelBuilder.Entity("Fscm.Traceability.Models.FactoryReceiptSupplement", b =>
                 {
                     b.Property<Guid>("ReceiptDocumentId")
@@ -478,6 +540,9 @@ namespace Fscm.Traceability.Migrations
                     b.Property<Guid>("ProductId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<int?>("CartonsPerBatch")
+                        .HasColumnType("integer");
 
                     b.Property<int>("CartonsPerPallet")
                         .HasColumnType("integer");

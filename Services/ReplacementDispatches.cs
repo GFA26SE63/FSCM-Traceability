@@ -10,7 +10,14 @@ public sealed partial class ProductionService
     {
         var notes = await source.Set<FactoryDispatchNote>().AsNoTracking().Where(x => x.OriginalReceiptId == receiptId)
             .OrderBy(x => x.DispatchedAt).ThenBy(x => x.Code).ToArrayAsync(ct);
-        return notes.Select(ToReplacementDispatch).ToArray();
+        var ids = notes.Select(note => note.Id).ToArray();
+        var lines = await (from row in source.Set<FactoryPallet>().AsNoTracking()
+                           join batch in source.Set<FactoryProductionBatch>().AsNoTracking() on row.ProductionBatchId equals batch.Id
+                           where row.DispatchNoteId.HasValue && ids.Contains(row.DispatchNoteId.Value) && row.Code.StartsWith("CDL-")
+                           select new { DispatchId = row.DispatchNoteId!.Value, Line = new FactoryReplacementLine(row.Code, batch.Code,
+                               source.Set<FactoryCarton>().Count(carton => carton.PalletId == row.Id)) }).ToArrayAsync(ct);
+        var byNote = lines.ToLookup(row => row.DispatchId, row => row.Line);
+        return notes.Select(note => ToReplacementDispatch(note) with { Lines = byNote[note.Id].ToArray() }).ToArray();
     }
 
     public async Task<FactoryReplacementOverview> ReplacementOverviewAsync(Guid dispatchId, string token, CancellationToken ct)
@@ -42,9 +49,10 @@ public sealed partial class ProductionService
     private async Task<(Guid OriginalDispatchId, Guid OriginalPalletId, Guid OriginalReceiptId)?> ValidateReplacementAsync(CreateDispatchNoteRequest request,
         IEnumerable<FactoryProductionBatch> batches, int cartons, string token, CancellationToken ct)
     {
-        if (request.OriginalDispatchId is null && request.OriginalPalletId is null) return null;
-        if (request.OriginalDispatchId is not Guid dispatchId || request.OriginalPalletId is not Guid palletId)
-            throw FactoryException.Validation("Chọn phiếu xuất gốc và pallet gốc bị thiếu.");
+        var originalLineId = request.OriginalLineId ?? request.OriginalPalletId;
+        if (request.OriginalDispatchId is null && originalLineId is null) return null;
+        if (request.OriginalDispatchId is not Guid dispatchId || originalLineId is not Guid palletId)
+            throw FactoryException.Validation("Chọn phiếu xuất gốc và dòng hàng bị thiếu.");
         var pallet = await source.Set<FactoryPallet>().AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == palletId && x.DispatchNoteId == dispatchId, ct);
         if (pallet?.ReceiptDocumentId is not Guid receiptId || pallet.DestinationWarehouseId != request.DestinationWarehouseId ||
@@ -82,9 +90,10 @@ public sealed partial class ProductionService
     {
         var dispatched = dispatches.Sum(x => x.CartonCount);
         var replacementPalletCodes = dispatches.SelectMany(x => x.PalletCodes).ToHashSet();
-        var receivedFromDispatches = report.Supplements.Where(x => replacementPalletCodes.Contains(x.PalletCode)).Sum(x => x.ReceivedCodes.Length);
+        var accounted = report.Supplements.Where(x => replacementPalletCodes.Contains(x.PalletCode))
+            .GroupBy(x => x.PalletCode).Sum(group => group.Max(x => x.ClosedDispatchCartonCount) ?? group.Sum(x => x.ReceivedCodes.Length));
         var outstanding = (report.OutstandingReplacementCartonCodes ?? report.MissingCartonCodes).Length;
-        var available = report.ReceiptStatus == "Posted" ? Math.Max(0, outstanding - (dispatched - receivedFromDispatches)) : 0;
+        var available = report.ReceiptStatus == "Posted" ? Math.Max(0, outstanding - Math.Max(0, dispatched - accounted)) : 0;
         return new(pallet.Id, pallet.Code, pallet.ReceiptDocumentId!.Value, report.ReceiptCode, initial, dispatched,
             initial - outstanding, outstanding, available, dispatches, report.Supplements);
     }

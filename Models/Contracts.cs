@@ -9,16 +9,19 @@ public sealed record DispatchedPallet(Guid PalletId, string PalletCode, Guid Des
 public sealed record PalletDispatchInfo(Guid PalletId, Guid? DispatchNoteId, string? DispatchCode);
 
 public sealed record SimulateProductionRequest(string FactoryCode, string ProductionLine, Guid ProductId,
-    DateOnly ProductionDate, DateOnly ExpirationDate, int PalletCount, int CartonsPerPallet, int UnitsPerCarton);
-public sealed record UpsertPackagingSpecRequest(Guid ProductId, int UnitsPerCarton, int CartonsPerPallet);
+    DateOnly ProductionDate, DateOnly ExpirationDate, int PalletCount = 0, int CartonsPerPallet = 0, int UnitsPerCarton = 0,
+    int? CartonCount = null, int? BatchCount = null);
+public sealed record UpsertPackagingSpecRequest(Guid ProductId, int UnitsPerCarton, int? CartonsPerPallet = null, int? CartonsPerBatch = null);
 public sealed record SetLineSkusRequest(string ProductionLine, Guid[] ProductIds);
 public sealed record ProductionStandardsResponse(FactorySkuPackagingSpec[] PackagingSpecs, FactoryLineSkuRule[] LineRules);
 public sealed record FactoryBatchView(FactoryProductionBatch Batch, string Sku, string ProductName, FactoryPallet[] Pallets, int CartonCount, int UnitCount);
 public sealed record PalletManifest(FactoryPallet Pallet, FactoryProductionBatch Batch, string Sku, string ProductName, FactoryCarton[] Cartons,
     FactoryReplacementSource? Replacement = null);
 public sealed record FactoryReplacementSource(Guid OriginalDispatchId, Guid OriginalPalletId, Guid OriginalReceiptId, string DispatchCode);
-public sealed record FactoryReplacementDispatch(Guid Id, string Code, Guid OriginalPalletId, int CartonCount, string[] PalletCodes);
-public sealed record WarehouseReplacementReceipt(Guid ReceiptId, string ReceiptCode, string PalletCode, string[] ReceivedCodes);
+public sealed record FactoryReplacementLine(string Code, string BatchCode, int CartonCount);
+public sealed record FactoryReplacementDispatch(Guid Id, string Code, Guid OriginalPalletId, int CartonCount, string[] PalletCodes,
+    FactoryReplacementLine[]? Lines = null);
+public sealed record WarehouseReplacementReceipt(Guid ReceiptId, string ReceiptCode, string PalletCode, string[] ReceivedCodes, int? ClosedDispatchCartonCount = null);
 public sealed record WarehouseShortage(string PalletCode, string[] MissingCartonCodes, WarehouseReplacementReceipt[] Supplements,
     string ReceiptCode, string ReceiptStatus, string[]? ReplacementCartonCodes = null, string[]? OutstandingReplacementCartonCodes = null);
 public sealed record FactoryReplacementProgress(Guid OriginalPalletId, string PalletCode, Guid ReceiptId, string ReceiptCode,
@@ -71,15 +74,23 @@ public sealed record ReadyPalletView(
     int UnitCount
 );
 
+public sealed record CartonDispatchLine(Guid BatchId, int CartonCount);
+public sealed record ReadyCartonBatch(Guid BatchId, string BatchCode, string Sku, string ProductName,
+    DateOnly ProductionDate, DateOnly ExpirationDate, int CartonCount);
+public sealed record SaveProductionSchedule(string Period, DateOnly Date, Guid ProductId, int BatchCount);
+
 public sealed record CreateDispatchNoteRequest(
     Guid DestinationWarehouseId,
-    Guid[] PalletIds,
+    Guid[]? PalletIds = null,
     Guid? VehicleId = null,
     Guid? DriverId = null,
     string? Note = null,
     Guid? OriginalDispatchId = null,
     Guid? OriginalPalletId = null,
-    PackReplacementPallet? Split = null
+    PackReplacementPallet? Split = null,
+    CartonDispatchLine[]? CartonLines = null,
+    Guid? OriginalLineId = null,
+    Guid? RequestId = null
 );
 
 public sealed record PackReplacementPallet(Guid RequestId, string SourcePalletCode, string[] CartonCodes);

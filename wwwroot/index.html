@@ -8,7 +8,7 @@
     <script src="/report-workbook.js" defer></script>
     <script src="/reports.js?v=factory-reports-4" defer></script>
     <script src="/transport.js?v=1" defer></script>
-    <script src="/app.js?v=transport-master-1" defer></script>
+    <script src="/app.js?v=factory-cartons-1" defer></script>
   </head>
   <body>
     <header>
@@ -30,7 +30,7 @@
         <a id="nav-master-data" href="/master-data"><span class="nav-index">04</span><span>Cấu hình Master Data</span></a>
         <a id="nav-reports" href="/reports"><span class="nav-index">05</span><span>Báo cáo nhà máy</span></a>
       </nav>
-      <p class="sidebar-note">Quản lý lô, pallet và hành trình hàng hóa từ nhà máy đến kho.</p>
+      <p class="sidebar-note">Quản lý lô và hành trình thùng carton từ nhà máy đến kho.</p>
     </aside>
     <main>
       <div id="notice" role="status" aria-live="polite"></div>
@@ -43,7 +43,7 @@
         <span class="eyebrow">CỔNG VẬN HÀNH NHÀ MÁY</span>
         <h1>Đăng nhập</h1>
         <p>
-          Dùng tài khoản Admin FSCM để quản lý sản xuất và phát hành pallet.
+          Dùng tài khoản Admin FSCM để quản lý sản xuất và xuất hàng.
         </p>
         <form id="login-form">
           <label
@@ -72,7 +72,7 @@
               <span class="eyebrow">TỪ NHÀ MÁY ĐẾN KHO</span>
               <h1>Điều hành traceability</h1>
               <p>
-                Batch → Serial sản phẩm → Carton → Pallet → Phát hành đến kho.
+                Lô sản xuất → Thùng carton → Serial sản phẩm
               </p>
             </div>
             <button id="refresh">Làm mới dữ liệu</button>
@@ -85,7 +85,7 @@
               <span class="eyebrow">01 · SẢN XUẤT & ĐÓNG HÀNG</span>
               <h2>Tạo lô sản xuất</h2>
             </div>
-            <span class="pill">Một SKU / batch / pallet</span>
+            <span class="pill">Một SKU / lô</span>
           </div>
           <form id="production-form">
             <div class="fields">
@@ -123,38 +123,11 @@
                 >Hạn sử dụng<input name="expirationDate" id="production-expiry" type="date" readonly aria-describedby="production-expiry-hint" />
                 <small id="production-expiry-hint" class="muted" aria-live="polite"></small>
               </label>
-              <label
-                >Số pallet<input
-                  name="palletCount"
-                  type="number"
-                  value="2"
-                  min="1"
-                  max="100"
-                  step="1"
-                  required
-              /></label>
-              <label
-                >Carton / pallet<input
-                  name="cartonsPerPallet"
-                  id="cartons-per-pallet"
-                  type="number"
-                  readonly
-                  min="1"
-                  max="100"
-                  step="1"
-                  required
-              /></label>
-              <label
-                >Sản phẩm / carton<input
-                  name="unitsPerCarton"
-                  id="units-per-carton"
-                  type="number"
-                  readonly
-                  min="1"
-                  max="1000"
-                  step="1"
-                  required
-              /></label>
+              <label>Đơn vị nhập<select id="production-quantity-mode"><option value="cartonCount">Thùng carton</option><option value="batchCount">Mẻ</option></select></label>
+              <label id="production-carton-field">Số thùng<input name="cartonCount" id="production-carton-count" type="number" min="1" max="9999" step="1" value="1" required /></label>
+              <label id="production-batch-field" hidden>Số mẻ<input name="batchCount" id="production-batch-count" type="number" min="1" max="9999" step="1" value="1" required disabled /></label>
+              <label>Thùng / mẻ<input id="cartons-per-batch" type="number" readonly /></label>
+              <label>Sản phẩm / thùng<input id="units-per-carton" type="number" readonly /></label>
             </div>
             <div class="form-footer">
               <div>
@@ -165,20 +138,36 @@
             </div>
           </form>
         </section>
+        <section id="production-schedules" class="panel workflow-section">
+          <div class="section-title"><h2>Lịch sản xuất theo SKU</h2></div>
+          <form id="production-schedule-form">
+            <div class="fields">
+              <label>Kỳ<select id="schedule-period"><option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option><option value="year">Năm</option></select></label>
+              <label>Ngày thuộc kỳ<input id="schedule-date" type="date" required /></label>
+              <label>SKU<select id="schedule-sku" required></select></label>
+              <label>Số mẻ<input id="schedule-count" type="number" min="1" max="9999" step="1" value="1" required /></label>
+            </div>
+            <div class="form-footer">
+              <output id="schedule-total"></output>
+              <button class="primary">Lưu lịch sản xuất</button>
+            </div>
+          </form>
+          <div id="schedule-rows" class="table-wrap" aria-live="polite"></div>
+        </section>
         <section id="issuance" class="panel workflow-section">
           <div class="section-title">
             <div>
               <span class="eyebrow">02 · PHÁT HÀNH ĐẾN KHO</span>
-              <h2>Xuất kho &amp; Phát hành Pallet đến Nhà phân phối</h2>
+              <h2>Xuất carton từ nhà máy đến kho</h2>
             </div>
             <div class="issuance-subtabs">
-              <button type="button" id="tab-ready-pallets" class="subtab-btn active">Lập phiếu xuất xưởng (Xuất Pallet)</button>
+              <button type="button" id="tab-ready-pallets" class="subtab-btn active">Lập phiếu xuất xưởng</button>
               <button type="button" id="tab-dispatch-notes" class="subtab-btn">Sổ phiếu xuất kho nhà máy</button>
               <button type="button" id="tab-batch-list" class="subtab-btn">Lô sản xuất gần đây</button>
             </div>
           </div>
 
-          <!-- View 1: Lập phiếu xuất xưởng (Xuất pallet trực tiếp qua danh sách pallet sẵn sàng) -->
+          <!-- View 1: Lập phiếu xuất xưởng (Xuất theo số thùng sẵn sàng) -->
           <div id="view-ready-pallets" class="issuance-view">
             <div class="dispatch-toolbar">
               <div class="dispatch-action-card">
@@ -191,18 +180,13 @@
                   <label class="wide-field">Ghi chú xuất xưởng<input id="ready-dispatch-note" placeholder="VD: Xuất hàng theo đơn điều chuyển" maxlength="200" /></label>
                 </div>
                 <div class="dispatch-summary-row">
-                  <span id="ready-selected-summary" class="summary-text">Đã chọn: <strong>0</strong> pallet (<strong>0</strong> thùng · <strong>0</strong> sản phẩm)</span>
-                  <button type="button" id="btn-create-dispatch" class="primary" disabled>Tạo phiếu xuất kho &amp; Phát hành pallet</button>
+                  <span id="ready-selected-summary" class="summary-text">0 thùng</span>
+                  <button type="button" id="btn-create-dispatch" class="primary" disabled>Tạo phiếu xuất xưởng</button>
                 </div>
               </div>
               <div class="dispatch-filters-bar">
-                <input id="ready-search" placeholder="Tìm kiếm pallet, lô, SKU..." autocomplete="off" />
+                <input id="ready-search" placeholder="Tìm theo lô, SKU hoặc sản phẩm…" autocomplete="off" />
                 <select id="ready-sku-filter"><option value="">Tất cả SKU</option></select>
-                <select id="ready-line-filter"><option value="">Tất cả Line</option><option>A</option><option>B</option><option>C</option><option>D</option></select>
-                <div class="batch-select-actions">
-                  <button type="button" id="btn-select-all-pallets" class="btn-sm">Chọn tất cả</button>
-                  <button type="button" id="btn-deselect-all-pallets" class="btn-sm">Bỏ chọn tất cả</button>
-                </div>
                 <span id="ready-pallet-count-label" class="muted"></span>
               </div>
             </div>
@@ -248,13 +232,9 @@
             <h3>Danh sách carton và serial sản phẩm</h3>
             <form id="mapping-filter" class="mapping-filter">
               <label
-                >Pallet<select id="mapping-pallet">
-                  <option value="">Tất cả pallet</option>
-                </select></label
-              ><label
                 >Tìm mã / SKU<input
                   id="mapping-search"
-                  placeholder="Mã pallet / carton / serial / SKU"
+                  placeholder="Mã carton / serial / SKU"
                   autocomplete="off" /></label
               ><button>Lọc danh sách</button
               ><button type="button" id="mapping-reset">Bỏ lọc</button>
@@ -300,11 +280,11 @@
         <dialog id="dispatch-pallet-dialog" class="dispatch-pallet-dialog" aria-labelledby="dispatch-pallet-title">
           <div class="dialog-header">
             <div>
-              <span class="eyebrow">CHI TIẾT PALLET</span>
-              <h2 id="dispatch-pallet-title">Pallet</h2>
+              <span class="eyebrow">CHI TIẾT THÙNG XUẤT XƯỞNG</span>
+              <h2 id="dispatch-pallet-title">Thùng carton</h2>
             </div>
             <div class="row-actions">
-              <a id="dispatch-pallet-qr" class="button primary" target="_blank" rel="noopener">Generate QR</a>
+              <a id="dispatch-pallet-qr" class="button primary" target="_blank" rel="noopener">In nhãn carton</a>
               <button type="button" id="close-dispatch-pallet" autofocus>Đóng</button>
             </div>
           </div>
@@ -323,7 +303,7 @@
           <h2>Tra cứu mã</h2>
           <form id="trace-form" class="scan">
             <label
-              >Batch / pallet / carton / serial sản phẩm<input
+              >Mã lô / carton / serial sản phẩm<input
                 name="code"
                 placeholder="BID / PID / CID / UID"
                 required
@@ -404,8 +384,8 @@
                   <span class="picker-action">Tìm &amp; chọn</span>
                 </button>
               </div>
-              <label>Carton / pallet<input id="spec-cartons" type="number" min="1" max="100" step="1" value="10" required /></label>
-              <label>Sản phẩm / carton<input id="spec-units" type="number" min="1" max="1000" step="1" value="12" required /></label>
+              <label>Thùng / mẻ<input id="spec-cartons" type="number" min="1" max="9999" step="1" required /></label>
+              <label>Sản phẩm / thùng<input id="spec-units" type="number" min="1" max="1000" step="1" value="12" required /></label>
               <button class="primary">Lưu quy chuẩn SKU</button>
             </form>
             <div id="packaging-specs-table" class="table-wrap"></div>

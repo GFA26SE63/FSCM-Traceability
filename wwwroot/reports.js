@@ -132,7 +132,7 @@ function showReportTotals(rows, measures) {
   $('report-totals').replaceChildren(...metrics);
 }
 
-const quantityMeasures = [['Pallet', 'palletCount'], ['Carton', 'cartonCount'], ['Thành phẩm', 'unitCount']];
+const quantityMeasures = [['Carton', 'cartonCount'], ['Thành phẩm', 'unitCount']];
 const productionMeasures = [['Lô sản xuất', 'batchCount'], ...quantityMeasures];
 const reportCells = (row, measures) => measures.map(([, key]) => row[key]);
 
@@ -182,7 +182,7 @@ function renderDispatchReport(data, names, selected) {
   warehouseSelect.value = names.has(selected) ? selected : '';
   showReportTotals(data.rows, quantityMeasures);
   $('report-detail-title').textContent = 'Chi tiết theo ngày và kho nhận';
-  $('report-detail-note').textContent = 'Số lượng tại thời điểm xuất xưởng, kể cả pallet đã được kho xử lý nhận.';
+  $('report-detail-note').textContent = 'Số lượng tại thời điểm xuất xưởng.';
   const detail = renderReportTable('report-rows', 'Theo ngày và kho nhận', ['Ngày xuất', 'Kho nhận', ...quantityMeasures.map(([label]) => label)],
     data.rows.map(row => [date(row.dispatchDate), names.get(row.warehouseId) || row.warehouseId, ...reportCells(row, quantityMeasures)]));
   $('report-detail').hidden = false;
