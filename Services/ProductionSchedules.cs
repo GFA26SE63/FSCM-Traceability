@@ -39,7 +39,7 @@ public sealed partial class ProductionService
         AtomicResult(async () =>
         {
             if (request.BatchCount is < 1 or > 9999 || request.Date == DateOnly.MinValue)
-                throw FactoryException.Validation("Chọn ngày và nhập số mẻ từ 1 đến 9.999.");
+                throw FactoryException.Validation("Chọn ngày và nhập số lô từ 1 đến 9.999.");
             var start = PeriodStart(request.Period, request.Date);
             var product = await fscm.ProductAsync(request.ProductId, token, ct);
             if (product.Status != "Published") throw FactoryException.Validation("Chọn SKU đang phát hành.");
@@ -51,7 +51,7 @@ public sealed partial class ProductionService
                 var spec = await source.Set<FactorySkuPackagingSpec>().AsNoTracking()
                     .SingleOrDefaultAsync(x => x.ProductId == product.Id, ct);
                 if (spec?.CartonsPerBatch is not int cartons)
-                    throw FactoryException.Validation("Khai báo số thùng/mẻ cho SKU trước khi lên lịch.");
+                    throw FactoryException.Validation("Khai báo số thùng/lô cho SKU trước khi lên lịch.");
                 schedule = new FactoryProductionSchedule
                 {
                     Id = Guid.NewGuid(), Period = request.Period, StartDate = start, ProductId = product.Id,

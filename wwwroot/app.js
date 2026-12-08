@@ -473,8 +473,8 @@ function renderBatch() {
   const labels = el('div', null, 'row-actions label-actions');
   labels.append(link('In QR lô', batchLabelUrl(view.batch.id)), link('In QR lô và thùng carton', batchLabelUrl(view.batch.id, true)));
   section.replaceChildren(info, labels);
-  if (view.batch.batchCount) info.append(detail('Số mẻ', String(view.batch.batchCount)));
-  if (view.batch.cartonsPerBatch) info.append(detail('Thùng / mẻ', String(view.batch.cartonsPerBatch)));
+  if (view.batch.batchCount) info.append(detail('Số lô', String(view.batch.batchCount)));
+  if (view.batch.cartonsPerBatch) info.append(detail('Thùng / lô', String(view.batch.cartonsPerBatch)));
   const inspectionRows = view.pallets.flatMap(({ pallet }) => {
     if (!pallet.receiptInspectionJson) return [];
     try { return JSON.parse(pallet.receiptInspectionJson).map(c => [code(c.CartonCode),
@@ -658,7 +658,7 @@ function renderSkuPickerTable() {
   const currentId = skuPickerTarget === 'production' ? $('products')?.value : $('spec-product')?.value;
   $('sku-picker-table').replaceChildren(table(['Mã SKU', 'Tên sản phẩm', 'Quy chuẩn đóng gói', 'Thao tác'], filtered.map(p => {
     const spec = standards.packagingSpecs.find(s => s.productId === p.id);
-    const specText = spec?.cartonsPerBatch ? `${spec.cartonsPerBatch} thùng/mẻ · ${spec.unitsPerCarton} sp/thùng` : 'Chưa cấu hình';
+    const specText = spec?.cartonsPerBatch ? `${spec.cartonsPerBatch} thùng/lô · ${spec.unitsPerCarton} sp/thùng` : 'Chưa cấu hình';
     const pickBtn = el('button', p.id === currentId ? 'Đang chọn' : 'Chọn', p.id === currentId ? 'btn-sm' : 'btn-sm primary');
     pickBtn.type = 'button';
     pickBtn.onclick = () => {
@@ -678,7 +678,7 @@ function applyPackagingSpecForSelectedSku() {
   if (cartonsInput) cartonsInput.value = spec?.cartonsPerBatch ?? '';
   if (unitsInput) unitsInput.value = spec?.unitsPerCarton ?? '';
   if ($('packaging-spec-hint')) $('packaging-spec-hint').textContent = spec
-    ? `Theo quy chuẩn SKU: ${spec.cartonsPerBatch} thùng/mẻ · ${spec.unitsPerCarton} sản phẩm/carton`
+    ? `Theo quy chuẩn SKU: ${spec.cartonsPerBatch} thùng/lô · ${spec.unitsPerCarton} sản phẩm/carton`
     : 'Chọn SKU đã có quy chuẩn đóng gói trong Master Data.';
   updateProductionExpiry();
   total();
@@ -711,7 +711,7 @@ function renderRuleSkusTable() {
       if ($('rule-selected-count')) $('rule-selected-count').textContent = `Đang chọn ${ruleDraftIds.size} SKU cho Line ${editingRuleLine}`;
     };
     const spec = standards.packagingSpecs.find(s => s.productId === p.id);
-    const specText = spec?.cartonsPerBatch ? `${spec.cartonsPerBatch} thùng/mẻ · ${spec.unitsPerCarton} sp/thùng` : 'Chưa cấu hình';
+    const specText = spec?.cartonsPerBatch ? `${spec.cartonsPerBatch} thùng/lô · ${spec.unitsPerCarton} sp/thùng` : 'Chưa cấu hình';
     return [cb, code(p.sku), p.name, specText];
   })));
 }
@@ -719,7 +719,7 @@ function renderRuleSkusTable() {
 function renderStandardsDialog() {
   setSpecSku($('spec-product')?.value || '');
   if ($('packaging-specs-table')) {
-    $('packaging-specs-table').replaceChildren(table(['SKU', 'Tên sản phẩm', 'Thùng / mẻ', 'SP / carton', 'Thao tác'], standards.packagingSpecs.map(s => {
+    $('packaging-specs-table').replaceChildren(table(['SKU', 'Tên sản phẩm', 'Thùng / lô', 'SP / carton', 'Thao tác'], standards.packagingSpecs.map(s => {
       const actions = el('div', null, 'row-actions');
       const editBtn = el('button', 'Sửa', 'btn-sm');
       editBtn.type = 'button';
@@ -1017,7 +1017,7 @@ function updateScheduleTotal() {
   const cartons = selectedSchedule()?.cartonsPerBatch
     ?? standards.packagingSpecs.find(spec => spec.productId === productId)?.cartonsPerBatch;
   $('schedule-total').textContent = cartons
-    ? cartons + ' thùng/mẻ · ' + (cartons * Number($('schedule-count').value)).toLocaleString('vi-VN') + ' thùng dự kiến'
+    ? cartons + ' thùng/lô · ' + (cartons * Number($('schedule-count').value)).toLocaleString('vi-VN') + ' thùng dự kiến'
     : '';
 }
 
@@ -1052,7 +1052,7 @@ function editSchedule(row) {
 
 function renderScheduleList(rows) {
   if (!rows.length) return el('p', 'Chưa có kế hoạch trong tháng này.', 'empty');
-  return table(['Kỳ', 'Bắt đầu', 'SKU · Sản phẩm', 'Số mẻ', 'Thùng / mẻ', 'Tổng thùng', 'Thao tác'],
+  return table(['Kỳ', 'Bắt đầu', 'SKU · Sản phẩm', 'Số lô', 'Thùng / lô', 'Tổng thùng', 'Thao tác'],
     rows.map(row => {
       const actions = el('div', null, 'row-actions');
       actions.append(button('Sửa', () => editSchedule(row), 'btn-sm'), button('Xóa', async () => {
@@ -1096,7 +1096,7 @@ function renderScheduleCalendar(rows, month) {
       cell.append(add);
       for (const row of byDay.get(day) ?? []) {
         const entry = button(null, () => editSchedule(row), 'schedule-entry');
-        entry.append(el('strong', row.sku), el('span', schedulePeriods[row.period] + ' · ' + row.batchCount + ' mẻ · ' + row.cartonCount + ' thùng'));
+        entry.append(el('strong', row.sku), el('span', schedulePeriods[row.period] + ' · ' + row.batchCount + ' lô · ' + row.cartonCount + ' thùng'));
         entry.title = row.productName + ' · ' + date(row.startDate);
         cell.append(entry);
       }

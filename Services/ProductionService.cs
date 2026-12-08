@@ -29,7 +29,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             if (data.CartonCount.HasValue == data.BatchCount.HasValue ||
                 data.CartonCount is < 1 or > 9999 || data.BatchCount is < 1 or > 9999 ||
                 data.PalletCount != 0 || data.CartonsPerPallet != 0 || data.UnitsPerCarton != 0)
-                throw FactoryException.Validation("Chỉ nhập một trong hai: số thùng hoặc số mẻ (từ 1 đến 9.999).");
+                throw FactoryException.Validation("Chỉ nhập một trong hai: số thùng hoặc số lô (từ 1 đến 9.999).");
             return;
         }
         if (data.PalletCount is < 1 or > 100 || data.CartonsPerPallet is < 1 or > 100 || data.UnitsPerCarton is < 1 or > 1000 ||
@@ -262,7 +262,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
                 ?? throw FactoryException.Validation($"SKU {product.Sku} chưa có quy chuẩn đóng gói. Khai báo quy chuẩn trong Cấu hình Master Data trước khi sản xuất.");
             var byCarton = data.CartonCount.HasValue || data.BatchCount.HasValue;
             if (byCarton && spec.CartonsPerBatch is null)
-                throw FactoryException.Validation($"Khai báo số thùng/mẻ cho SKU {product.Sku} trước khi sản xuất.");
+                throw FactoryException.Validation($"Khai báo số thùng/lô cho SKU {product.Sku} trước khi sản xuất.");
             if (!byCarton && (data.CartonsPerPallet != spec.CartonsPerPallet || data.UnitsPerCarton != spec.UnitsPerCarton))
                 throw FactoryException.Validation($"Số lượng không khớp quy chuẩn đóng gói của SKU {product.Sku}.");
             var quantity = data.CartonCount ?? (data.BatchCount is int count

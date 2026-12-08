@@ -365,12 +365,12 @@ test('production calendar and list share the same monthly plans and open a saved
   await run('loadProductionSchedules()');
   const output = nodes['schedule-rows'];
   assert.match(output.textContent, /Thứ 2/);
-  assert.match(output.textContent, /SKU001Tuần · 2 mẻ · 40 thùng/);
-  await find(output, 'SKU001Tuần · 2 mẻ · 40 thùng').onclick();
+  assert.match(output.textContent, /SKU001Tuần · 2 lô · 40 thùng/);
+  await find(output, 'SKU001Tuần · 2 lô · 40 thùng').onclick();
   assert.equal(nodes['schedule-date'].value, '2026-11-30');
   assert.equal(nodes['schedule-period'].value, 'week');
   assert.equal(nodes['schedule-count'].value, 2);
-  assert.match(nodes['schedule-total'].textContent, /20 thùng\/mẻ/);
+  assert.match(nodes['schedule-total'].textContent, /20 thùng\/lô/);
   nodes['schedule-list-view'].onclick();
   assert.equal(nodes['schedule-list-view'].attributes['aria-pressed'], 'true');
   assert.match(output.textContent, /30\/11\/2026SKU001 · Sữa/);
@@ -453,7 +453,7 @@ test('inspection details show missing and quarantined cartons without treating t
 test('lot detail shows recorded batch count and carton standard', async () => {
   const app = await setup(); await app.run("openBatch('" + batchId + "')");
   app.run('batchView.batch.batchCount = 2; batchView.batch.cartonsPerBatch = 10; renderBatch()');
-  assert.match(app.nodes['batch-detail'].textContent, /Số mẻ2.*Thùng \/ mẻ10/);
+  assert.match(app.nodes['batch-detail'].textContent, /Số lô2.*Thùng \/ lô10/);
   assert.doesNotMatch(app.nodes['batch-detail'].textContent, /PID-/);
 });
 
@@ -670,7 +670,7 @@ test('production requires a published SKU with a packaging spec and permission o
   const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
   assert.match(html, /id="cartons-per-batch"[^>]*readonly/);
   assert.match(html, /id="units-per-carton"[^>]*readonly/);
-  assert.match(app.nodes['packaging-spec-hint'].textContent, /40 thùng\/mẻ/);
+  assert.match(app.nodes['packaging-spec-hint'].textContent, /40 thùng\/lô/);
 
   app.nodes['production-line'].value = 'B';
   app.run(`openSkuPicker('production');`);
