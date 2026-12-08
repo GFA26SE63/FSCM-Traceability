@@ -136,10 +136,10 @@
                 >Hạn sử dụng<input name="expirationDate" id="production-expiry" type="date" readonly aria-describedby="production-expiry-hint" />
                 <small id="production-expiry-hint" class="muted" aria-live="polite"></small>
               </label>
-              <label>Đơn vị nhập<select id="production-quantity-mode"><option value="cartonCount">Thùng carton</option><option value="batchCount">Mẻ</option></select></label>
+              <label>Đơn vị nhập<select id="production-quantity-mode"><option value="cartonCount">Thùng carton</option><option value="batchCount">Lô</option></select></label>
               <label id="production-carton-field">Số thùng<input name="cartonCount" id="production-carton-count" type="number" min="1" max="9999" step="1" value="1" required /></label>
-              <label id="production-batch-field" hidden>Số mẻ<input name="batchCount" id="production-batch-count" type="number" min="1" max="9999" step="1" value="1" required disabled /></label>
-              <label>Thùng / mẻ<input id="cartons-per-batch" type="number" readonly /></label>
+              <label id="production-batch-field" hidden>Số lô<input name="batchCount" id="production-batch-count" type="number" min="1" max="9999" step="1" value="1" required disabled /></label>
+              <label>Thùng / lô<input id="cartons-per-batch" type="number" readonly /></label>
               <label>Sản phẩm / thùng<input id="units-per-carton" type="number" readonly /></label>
             </div>
             <div class="form-footer">
@@ -158,7 +158,7 @@
               <label>Kỳ<select id="schedule-period"><option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option><option value="year">Năm</option></select></label>
               <label>Ngày thuộc kỳ<input id="schedule-date" type="date" min="0001-01-01" max="9999-12-31" required /></label>
               <label>SKU<select id="schedule-sku" required></select></label>
-              <label>Số mẻ<input id="schedule-count" type="number" min="1" max="9999" step="1" value="1" required /></label>
+              <label>Số lô<input id="schedule-count" type="number" min="1" max="9999" step="1" value="1" required /></label>
             </div>
             <div class="form-footer">
               <output id="schedule-total"></output>
@@ -409,7 +409,7 @@
                   <span class="picker-action">Tìm &amp; chọn</span>
                 </button>
               </div>
-              <label>Thùng / mẻ<input id="spec-cartons" type="number" min="1" max="9999" step="1" required /></label>
+              <label>Thùng / lô<input id="spec-cartons" type="number" min="1" max="9999" step="1" required /></label>
               <label>Sản phẩm / thùng<input id="spec-units" type="number" min="1" max="1000" step="1" value="12" required /></label>
               <button class="primary">Lưu quy chuẩn SKU</button>
             </form>
