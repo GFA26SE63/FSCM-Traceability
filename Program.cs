@@ -135,6 +135,14 @@ public sealed class Program
             { await service.DeletePackagingSpecAsync(productId, ct); return Results.NoContent(); });
         admin.MapPost("/standards/line-skus", async (SetLineSkusRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.SetLineSkusAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
+        admin.MapGet("/production-schedules", (string period, DateOnly date, ProductionService service, CancellationToken ct) =>
+            service.SchedulesAsync(period, date, ct));
+        admin.MapGet("/production-schedules/calendar", (DateOnly month, ProductionService service, CancellationToken ct) =>
+            service.ScheduleCalendarAsync(month, ct));
+        admin.MapPost("/production-schedules", async (SaveProductionSchedule request, HttpContext c, ProductionService service, CancellationToken ct) =>
+            await service.SaveScheduleAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
+        admin.MapDelete("/production-schedules/{id:guid}", async (Guid id, ProductionService service, CancellationToken ct) =>
+            { await service.DeleteScheduleAsync(id, ct); return Results.NoContent(); });
         admin.MapGet("/batches", (ProductionService service, CancellationToken ct) => service.ListAsync(ct)).WithMetadata(offline);
         admin.MapGet("/batches/{id:guid}", (Guid id, ProductionService service, CancellationToken ct) => service.DetailAsync(id, ct)).WithMetadata(offline);
         admin.MapGet("/batches/{id:guid}/mapping", (Guid id, ProductionService service, CancellationToken ct,
@@ -146,6 +154,7 @@ public sealed class Program
         admin.MapPost("/batches/{id:guid}/dispatch", async (Guid id, DispatchRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             new { id = await service.DispatchAsync(id, request.DestinationWarehouseId, await Token(c), ct, request.PalletIds,
                 request.VehicleId, request.DriverId, request.Note) });
+        admin.MapGet("/cartons/ready", (ProductionService service, CancellationToken ct) => service.ReadyCartonsAsync(ct));
         admin.MapGet("/pallets/ready", (ProductionService service, CancellationToken ct) => service.ReadyPalletsAsync(ct));
         admin.MapPost("/dispatches", async (CreateDispatchNoteRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.CreateDispatchNoteAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), c.User.Identity?.Name ?? "Admin", await Token(c), ct));
@@ -189,9 +198,12 @@ public sealed class Program
             return Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html");
         }
         app.MapGet("/production", AppShell).WithMetadata(offline);
+        app.MapGet("/production-schedules", AppShell);
         app.MapGet("/issuance", AppShell);
         app.MapGet("/traceability", AppShell);
         app.MapGet("/master-data", AppShell);
+        app.MapGet("/master-data/transport", AppShell);
+        app.MapGet("/master-data/synchronization", AppShell);
         app.MapGet("/reports", AppShell);
         await app.RunAsync();
     }

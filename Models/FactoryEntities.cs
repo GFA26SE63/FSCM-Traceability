@@ -17,6 +17,8 @@ public sealed class FactoryProductionBatch
     public DateTimeOffset? SkuMasterUpdatedAt { get; set; }
     public DateTimeOffset? OfflineSkuSyncedAt { get; set; }
     public int UnitsPerCarton { get; set; }
+    public int? BatchCount { get; set; }
+    public int? CartonsPerBatch { get; set; }
     public string OperationKey { get; set; } = "";
     public string RequestHash { get; set; } = "";
     public Guid CreatedByUserId { get; set; }
@@ -49,6 +51,7 @@ public sealed class FactoryPallet
 public sealed class FactoryDispatchNote
 {
     public Guid Id { get; set; }
+    public string? RequestHash { get; set; }
     public Guid? VehicleId { get; set; }
     public Guid? DriverId { get; set; }
     public string? SplitFromPalletCode { get; set; }
@@ -95,6 +98,7 @@ public sealed class FactorySkuPackagingSpec
     public string ProductName { get; set; } = "";
     public int UnitsPerCarton { get; set; }
     public int CartonsPerPallet { get; set; }
+    public int? CartonsPerBatch { get; set; }
     public Guid UpdatedByUserId { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
@@ -108,5 +112,20 @@ public sealed class FactoryLineSkuRule
     public string ProductName { get; set; } = "";
     public Guid CreatedByUserId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class FactoryProductionSchedule
+{
+    public Guid Id { get; set; }
+    public string Period { get; set; } = "";
+    public DateOnly StartDate { get; set; }
+    public Guid ProductId { get; set; }
+    public string Sku { get; set; } = "";
+    public string ProductName { get; set; } = "";
+    public int BatchCount { get; set; }
+    public int CartonsPerBatch { get; set; }
+    public int CartonCount => BatchCount * CartonsPerBatch;
+    public Guid UpdatedByUserId { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
 }
 

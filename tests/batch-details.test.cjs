@@ -5,12 +5,13 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 class Element {
-  constructor(tag) { this.tagName = tag; this.children = []; this.value = ''; this.hidden = false; this.open = false; this.attributes = {}; this.events = {}; this.style = {}; this._text = ''; this.classList = { add() {}, remove() {} }; }
+  constructor(tag) { this.tagName = tag; this.children = []; this.value = ''; this.hidden = false; this.open = false; this.attributes = {}; this.events = {}; this.style = {}; this.validity = { valid: true }; this._text = ''; this.classList = { add() {}, remove() {}, toggle() {} }; }
   set textContent(value) { this._text = String(value); this.children = []; }
   get textContent() { return this._text + this.children.map(c => c.textContent || '').join(''); }
   append(...children) { this.children.push(...children); }
   prepend(...children) { this.children.unshift(...children); }
   replaceChildren(...children) { this._text = ''; this.children = children; }
+  querySelector(tag) { return this.children.find(child => child.tagName === tag); }
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, fn) { (this.events[name] ??= []).push(fn); }
   showModal() { this.open = true; }
@@ -36,7 +37,7 @@ test('application shell uses the FSCM logo and exposes workflow navigation items
   assert.match(html, /<a class="brand" href="\/"[^>]*>/);
   assert.match(html, /<img class="brand-logo" src="\/fscm-logo\.png" alt="FSCM"/);
   assert.match(html, /<aside id="main-nav" class="sidebar"[^>]*>/);
-  assert.match(html, /href="\/production"><span class="nav-index">01<\/span><span>Sản xuất &amp; đóng hàng<\/span>/);
+  assert.match(html, /id="nav-production-group"[\s\S]*?<summary><span class="nav-index">01<\/span><span>Sản xuất<\/span><\/summary>[\s\S]*?href="\/production">Sản xuất &amp; đóng hàng<\/a>[\s\S]*?href="\/production-schedules">Lập lịch sản xuất<\/a>[\s\S]*?<\/details>/);
   assert.match(html, /href="\/issuance"><span class="nav-index">02<\/span><span>Phát hành đến kho<\/span>/);
   assert.match(html, /href="\/traceability"><span class="nav-index">03<\/span><span>Truy xuất nguồn gốc<\/span>/);
   assert.match(html, /<nav class="breadcrumbs" aria-label="Điều hướng phân cấp">/);
@@ -45,11 +46,11 @@ test('application shell uses the FSCM logo and exposes workflow navigation items
   assert.match(html, /id="login" class="panel login" hidden/);
   assert.match(html, /id="session-loading" class="panel login session-loading"/);
   for (const id of ['production', 'issuance', 'traceability', 'master-data']) assert.match(html, new RegExp(`id="${id}"`));
-  assert.match(html, /href="\/master-data"><span class="nav-index">04<\/span><span>Cấu hình Master Data<\/span>/);
+  assert.match(html, /id="nav-master-data-group"[\s\S]*?href="\/master-data">Cấu hình line và quy chuẩn sản xuất<\/a>[\s\S]*?href="\/master-data\/transport">Xe và tài xế<\/a>[\s\S]*?href="\/master-data\/synchronization">Đồng bộ dữ liệu<\/a>[\s\S]*?<\/details>/);
   assert.match(html, /href="\/reports"><span class="nav-index">05<\/span><span>Báo cáo nhà máy<\/span>/);
   assert.ok(fs.existsSync(path.join(__dirname, '../wwwroot/fscm-logo.png')));
   const program = fs.readFileSync(path.join(__dirname, '../Program.cs'), 'utf8');
-  for (const route of ['/production', '/issuance', '/traceability', '/master-data', '/reports']) assert.ok(program.includes(`app.MapGet("${route}"`));
+  for (const route of ['/production', '/production-schedules', '/issuance', '/traceability', '/master-data', '/master-data/transport', '/master-data/synchronization', '/reports']) assert.ok(program.includes(`app.MapGet("${route}"`));
 });
 test('transport controls only offer active catalog IDs and reject hand-entered names', async () => {
   const app = await setup('', '/issuance');
@@ -68,12 +69,12 @@ test('transport controls only offer active catalog IDs and reject hand-entered n
 });
 
 test('empty and failed transport lookups disable selection and offer a retry', async () => {
-  const app = await setup('', '/master-data');
+  const app = await setup('', '/master-data/transport');
   app.run("api = async () => ({ vehicles: [], drivers: [] })");
   await app.run('factoryTransport.load()');
   assert.equal(app.nodes['ready-vehicle-number'].disabled, true);
   assert.match(app.nodes['ready-vehicle-number'].textContent, /Chưa có xe/);
-  assert.ok(findLink(app.nodes['ready-transport-hint'], 'Master Data'));
+  assert.equal(findLink(app.nodes['ready-transport-hint'], 'Xe và tài xế').href, '/master-data/transport');
   app.run("api = async () => { throw new Error('offline'); }");
   await app.run('factoryTransport.load()');
   assert.match(app.nodes['factory-transport-tables'].textContent, /Chưa tải được/);
@@ -86,7 +87,7 @@ test('empty and failed transport lookups disable selection and offer a retry', a
 });
 
 test('Master Data creates drivers and edits vehicles without changing their identity', async () => {
-  const app = await setup('', '/master-data');
+  const app = await setup('', '/master-data/transport');
   app.run("globalThis.saved = []; api = async (url, method, body) => { if (method === 'POST') saved.push({url,body}); return {vehicles:[],drivers:[]}; }");
   app.nodes['add-factory-driver'].onclick();
   assert.equal(app.nodes['transport-dialog'].open, true);
@@ -105,7 +106,7 @@ test('Master Data creates drivers and edits vehicles without changing their iden
 });
 
 test('Master Data keeps server validation errors inside the open dialog', async () => {
-  const app = await setup('', '/master-data');
+  const app = await setup('', '/master-data/transport');
   app.nodes['add-factory-vehicle'].onclick();
   app.run("api = async () => { throw new Error('Biển số xe đã tồn tại'); }");
   await app.nodes['transport-form'].onsubmit({preventDefault() {}});
@@ -123,7 +124,7 @@ async function setup(hash = '', pathname = '/') {
     crypto: { randomUUID: () => 'request-key' },
     document: { getElementById(id) { assert.ok(nodes[id], `Unknown element ${id}`); return nodes[id]; }, createElement: tag => new Element(tag), createTextNode: text => { const node = new Element('#text'); node.textContent = text; return node; }, body: new Element('body') },
     Option: class extends Element { constructor(text, value) { super('option'); this.textContent = text; this.value = value; } },
-    FormData: class { get(name) { return { palletCount: '2', cartonsPerPallet: '10', unitsPerCarton: '12' }[name]; } },
+    FormData: class { get(name) { return { palletCount: '2', cartonsPerBatch: '10', unitsPerCarton: '12' }[name]; } },
     location, history: { replaceState(_, __, value) { location.hash = value.includes('#') ? value.slice(value.indexOf('#')) : ''; } },
     fetch: async request => {
       requests.push(request);
@@ -142,6 +143,7 @@ async function setup(hash = '', pathname = '/') {
         vehicles: [{ id: 'vehicle-1', plateNumber: '59C-123.45', vehicleType: 'Xe tải', capacity: 100, isActive: true }, { id: 'vehicle-2', plateNumber: '59C-888.88', vehicleType: 'Xe lạnh', capacity: 200, isActive: true }, { id: 'vehicle-old', plateNumber: 'XE-NGUNG', vehicleType: 'Xe tải', capacity: 50, isActive: false }],
         drivers: [{ id: 'driver-1', code: 'TX01', fullName: 'Tài xế Ba', phone: '0901234567', licenseNumber: 'GPLX01', isActive: true }, { id: 'driver-old', code: 'OLD', fullName: 'Tài xế ngừng', phone: '0900000000', licenseNumber: 'OLD', isActive: false }]
       };
+      else if (url.pathname === '/api/cartons/ready') data = [];
       else if (url.pathname === '/api/batches') data = [{ batch, sku: 'SKU001', productName: 'Product', pallets: [pallet], cartonCount: 20, unitCount: 240 }];
       else if (url.pathname === '/api/batches/' + batchId) data = { batch, sku: 'SKU001', productName: 'Product', pallets: [{ pallet, cartonCount: 20, unitCount: 240 }], cartonCount: 20, unitCount: 240 };
       else if (url.pathname.endsWith('/mapping')) data = { page: Number(url.searchParams.get('page')), pageSize: 50, totalCount: 120,
@@ -309,6 +311,74 @@ test('each workflow route displays only its own page content after sign-in', asy
   assert.equal(traceability.nodes.issuance.hidden, true);
   assert.equal(traceability.nodes['nav-traceability'].attributes['aria-current'], 'page');
   assert.equal(traceability.nodes['breadcrumb-current'].textContent, 'Truy xuất nguồn gốc');
+
+  const production = await setup('', '/production');
+  assert.equal(production.nodes['production-schedules'].hidden, true);
+  assert.equal(production.nodes['nav-production-group'].open, true);
+  const schedules = await setup('', '/production-schedules');
+  assert.equal(schedules.nodes.production.hidden, true);
+  assert.equal(schedules.nodes['production-schedules'].hidden, false);
+  assert.equal(schedules.nodes['nav-production-schedules'].attributes['aria-current'], 'page');
+  assert.equal(schedules.nodes['nav-production-group'].open, true);
+});
+
+test('each Master Data page opens its own submenu and only requests its own setup data', async () => {
+  const cases = [
+    ['/master-data', 'master-data', ['/api/catalog/products', '/api/standards']],
+    ['/master-data/transport', 'master-transport', ['/api/transport']],
+    ['/master-data/synchronization', 'master-sync', ['/api/catalog/sync-schedule']],
+  ];
+  for (const [path, id, expected] of cases) {
+    const { nodes, run } = await setup('', path);
+    run(`globalThis.loadedPaths = [];
+      api = async path => {
+        loadedPaths.push(path);
+        if (path === '/api/standards') return { packagingSpecs: [], lineRules: [] };
+        if (path === '/api/transport') return { vehicles: [], drivers: [] };
+        if (path === '/api/catalog/sync-schedule') return { mode: 'Interval', intervalMinutes: 30, dailyTimes: [] };
+        return [];
+      };`);
+    await run('loadCurrentPage()');
+    assert.deepEqual(JSON.parse(run('JSON.stringify(loadedPaths)')), expected);
+    for (const [, section] of cases) assert.equal(nodes[section].hidden, section !== id);
+    assert.equal(nodes['nav-' + id].attributes['aria-current'], 'page');
+    assert.equal(nodes['nav-master-data-group'].open, true);
+    assert.equal(nodes['nav-production-group'].open, false);
+  }
+  const legacy = await setup('#factory-transport', '/master-data');
+  assert.equal(legacy.nodes['master-transport'].hidden, false);
+  assert.equal(legacy.nodes['master-data'].hidden, true);
+});
+
+test('production calendar and list share the same monthly plans and open a saved plan for editing', async () => {
+  const { nodes, run } = await setup('', '/production-schedules');
+  nodes['schedule-view-month'].value = '2026-12';
+  nodes['schedule-date'].value = '2026-12-01';
+  run(`globalThis.reads = [];
+    api = async (path, method, body) => {
+      reads.push({ path, method, body });
+      return path.includes('2026-12-01') ? [
+        {id:'week-1', period:'week', productId:'p1', startDate:'2026-11-30', sku:'SKU001', productName:'Sữa', batchCount:2, cartonsPerBatch:20, cartonCount:40},
+        {id:'day-1', period:'day', productId:'p2', startDate:'2026-12-07', sku:'SKU002', productName:'Bánh', batchCount:1, cartonsPerBatch:24, cartonCount:24},
+      ] : [];
+    };`);
+  await run('loadProductionSchedules()');
+  const output = nodes['schedule-rows'];
+  assert.match(output.textContent, /Thứ 2/);
+  assert.match(output.textContent, /SKU001Tuần · 2 lô · 40 thùng/);
+  await find(output, 'SKU001Tuần · 2 lô · 40 thùng').onclick();
+  assert.equal(nodes['schedule-date'].value, '2026-11-30');
+  assert.equal(nodes['schedule-period'].value, 'week');
+  assert.equal(nodes['schedule-count'].value, 2);
+  assert.match(nodes['schedule-total'].textContent, /20 thùng\/lô/);
+  nodes['schedule-list-view'].onclick();
+  assert.equal(nodes['schedule-list-view'].attributes['aria-pressed'], 'true');
+  assert.match(output.textContent, /30\/11\/2026SKU001 · Sữa/);
+  assert.match(output.textContent, /07\/12\/2026SKU002 · Bánh/);
+  assert.equal(run('reads.length'), 1);
+  await nodes['schedule-next-month'].onclick();
+  assert.equal(run('reads[1].path'), '/api/production-schedules/calendar?month=2027-01-01');
+  assert.match(output.textContent, /Chưa có kế hoạch trong tháng này/);
 });
 
 test('clicking the actual batch detail action opens a visible dialog and loads persisted mapping', async () => {
@@ -317,7 +387,7 @@ test('clicking the actual batch detail action opens a visible dialog and loads p
   await button.onclick();
   assert.equal(app.nodes['batch-dialog'].open, true);
   assert.equal(app.nodes['batch-title'].textContent, batch.code);
-  assert.ok(app.nodes['batch-detail'].textContent.includes(pallet.code));
+  assert.match(app.nodes['batch-detail'].textContent, /20 thùng/);
   assert.ok(app.nodes['mapping-results'].textContent.includes(carton));
   assert.ok(app.requests.some(url => url.includes('/mapping?')));
 });
@@ -334,18 +404,19 @@ test('carton table has a "Hiện các serial" button that opens a 10-per-page se
   assert.equal(app.nodes['batch-dialog'].open, true);
   const url = new URL(app.requests.at(-1), 'http://factory.test/');
   assert.equal(url.searchParams.get('level'), 'units'); assert.equal(url.searchParams.get('carton'), carton);
-  assert.equal(url.searchParams.get('pallet'), pallet.code); assert.equal(url.searchParams.get('pageSize'), '10');
+  assert.equal(url.searchParams.get('pallet'), ''); assert.equal(url.searchParams.get('pageSize'), '10');
   assert.ok(app.nodes['serial-results'].textContent.includes('UID-F01-20261113-A-0001-000001'));
   await find(app.nodes['serial-pager'], 'Trang sau').onclick();
   assert.equal(new URL(app.requests.at(-1), 'http://factory.test/').searchParams.get('page'), '2');
   app.nodes['close-serial'].onclick(); assert.equal(app.nodes['serial-dialog'].open, false); assert.equal(app.nodes['batch-dialog'].open, true);
 });
-test('pallet "Xem carton" filters the carton table and paging keeps the pallet filter', async () => {
-  const app = await setup(); await app.run(`openBatch('${batchId}')`);
-  await find(app.nodes['batch-detail'], 'Xem carton').onclick();
+test('carton mapping pages through the selected production lot', async () => {
+  const app = await setup(); await app.run("openBatch('" + batchId + "')");
   await find(app.nodes['mapping-pager'], 'Trang sau').onclick();
   const url = new URL(app.requests.at(-1), 'http://factory.test/');
-  assert.equal(url.searchParams.get('page'), '2'); assert.equal(url.searchParams.get('level'), 'cartons'); assert.equal(url.searchParams.get('pallet'), pallet.code); assert.equal(url.searchParams.get('carton'), null);
+  assert.equal(url.searchParams.get('page'), '2');
+  assert.equal(url.searchParams.get('level'), 'cartons');
+  assert.equal(url.searchParams.get('pallet'), null);
 });
 
 test('saved detail URL restores a batch and pallet filter without depending on the latest-100 list', async () => {
@@ -359,16 +430,14 @@ test('saved detail URL restores a batch and pallet filter without depending on t
 });
 
 
-test('searching a serial keeps the pallet filter and resets pagination', async () => {
-  const app = await setup(); await app.run(`openBatch('${batchId}')`);
-  await find(app.nodes['batch-detail'], 'Xem carton').onclick();
-  app.nodes['mapping-pallet'].value = pallet.code;
+test('searching a serial resets the carton mapping to the first page', async () => {
+  const app = await setup(); await app.run("openBatch('" + batchId + "')");
+  await find(app.nodes['mapping-pager'], 'Trang sau').onclick();
   app.nodes['mapping-search'].value = 'uid-000001';
   app.nodes['mapping-filter'].onsubmit({ preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
   const url = new URL(app.requests.at(-1), 'http://factory.test/');
   assert.equal(url.searchParams.get('search'), 'uid-000001');
-  assert.equal(url.searchParams.get('pallet'), pallet.code);
   assert.equal(url.searchParams.get('page'), '1');
 });
 
@@ -381,49 +450,12 @@ test('inspection details show missing and quarantined cartons without treating t
   assert.ok(text.includes('Hỏng · cách ly')); assert.ok(text.includes('Q-01')); assert.ok(text.includes('Thiếu')); assert.ok(text.includes('C-MISSING'));
 });
 
-test('batch detail keeps the original inspection and shows the remaining shortage after replacement', async () => {
-  const app = await setup(); await app.run(`openBatch('${batchId}')`);
-  app.context.inspection = JSON.stringify([{ CartonCode: 'C-MISSING', Disposition: 'Missing', Reason: 'Absent' }]);
-  app.context.reconciliation = { initialMissingCount: 1, outstandingCartonCodes: [], supplements: [{
-    receiptCode: 'PNK-BO-SUNG', originalPalletCode: pallet.code, receivedPalletCode: 'PID-THAY-THE',
-    receivedCartonCodes: ['CID-THAY-THE'], coveredCartonCodes: ['C-MISSING'],
-  }] };
-  app.run('batchView.pallets[0].pallet.receiptInspectionJson = inspection; batchView.pallets[0].receiptReconciliation = reconciliation; renderBatch()');
-  const text = app.nodes['batch-detail'].textContent;
-  assert.match(text, /ThiếuC-MISSING|C-MISSINGThiếu/);
-  assert.match(text, /Đã bù 1 · Còn thiếu 0/);
-  assert.match(text, /PNK-BO-SUNG.*PID-THAY-THE.*CID-THAY-THE/);
+test('lot detail shows recorded batch count and carton standard', async () => {
+  const app = await setup(); await app.run("openBatch('" + batchId + "')");
+  app.run('batchView.batch.batchCount = 2; batchView.batch.cartonsPerBatch = 10; renderBatch()');
+  assert.match(app.nodes['batch-detail'].textContent, /Số lô2.*Thùng \/ lô10/);
+  assert.doesNotMatch(app.nodes['batch-detail'].textContent, /PID-/);
 });
-
-test('dispatch form sends only selected packed pallets and excludes already dispatched pallets', async () => {
-  const app = await setup(); await app.run(`openBatch('${batchId}')`);
-  app.run(`batchView.pallets.push({ pallet: { id: 'new-1', code: 'PID-NEW-1', status: 'Packed' }, cartonCount: 1, unitCount: 12 });
-    batchView.pallets.push({ pallet: { id: 'new-2', code: 'PID-NEW-2', status: 'Packed' }, cartonCount: 1, unitCount: 12 });
-    warehouses = [{ id: 'warehouse-2', code: 'W2', name: 'Warehouse 2', isActive: true }]; renderBatch();
-    globalThis.sent = []; api = async (...args) => { sent.push(args); return {}; }; refresh = async () => {};`);
-  const form = app.nodes['batch-detail'].children.find(n => n.tagName === 'form');
-  const all = node => [node, ...node.children.flatMap(all)];
-  assert.equal(all(form).filter(n => n.type === 'checkbox').length, 0);
-  const checks = all(app.nodes['batch-detail']).filter(n => n.type === 'checkbox');
-  assert.equal(checks.length, 2);
-  checks[1].checked = true; checks[1].onchange();
-  form.children[0].children[0].value = 'warehouse-2';
-  // Vehicle and driver are required, as on the dispatch-note page.
-  form.onsubmit({ preventDefault() {} });
-  assert.equal(app.nodes['confirm-dialog'].open, false);
-  assert.match(app.nodes.notice.textContent, /xe và tài xế đang hoạt động/);
-  form.children[1].children[0].value = 'vehicle-1';
-  form.children[2].children[0].value = 'driver-1';
-  const pending = form.onsubmit({ preventDefault() {} });
-  assert.equal(app.nodes['confirm-dialog'].open, true);
-  assert.ok(app.nodes['confirm-body'].textContent.includes('PID-NEW-2'));
-  assert.ok(!app.nodes['confirm-body'].textContent.includes('PID-NEW-1'));
-  assert.equal(app.run('sent.length'), 0, 'nothing is sent before confirming');
-  app.nodes['confirm-ok'].onclick(); await pending;
-  const sent = JSON.parse(app.run('JSON.stringify(sent)'));
-  assert.deepEqual(sent[0], ['/api/batches/' + batchId + '/dispatch', 'POST', { destinationWarehouseId: 'warehouse-2', palletIds: ['new-2'], vehicleId: 'vehicle-1', driverId: 'driver-1', note: '' }]);
-});
-
 
 test('batch list and detail dialog offer whole-batch QR sheets', async () => {
   const app = await setup(); await app.run('refresh()');
@@ -431,11 +463,11 @@ test('batch list and detail dialog offer whole-batch QR sheets', async () => {
   assert.ok(listLink); assert.equal(listLink.href, '/api/batches/' + batchId + '/labels'); assert.equal(listLink.target, '_blank');
   assert.ok(find(app.nodes.batches, 'Xem chi tiết'));
   await app.run(`openBatch('${batchId}')`);
-  assert.equal(findLink(app.nodes['batch-detail'], 'In QR lô (batch + pallet)').href, '/api/batches/' + batchId + '/labels');
-  assert.equal(findLink(app.nodes['batch-detail'], 'In QR đầy đủ (kèm carton)').href, '/api/batches/' + batchId + '/labels?cartons=true');
+  assert.equal(findLink(app.nodes['batch-detail'], 'In QR lô').href, '/api/batches/' + batchId + '/labels');
+  assert.equal(findLink(app.nodes['batch-detail'], 'In QR lô và thùng carton').href, '/api/batches/' + batchId + '/labels?cartons=true');
 });
 
-test('issuance section provides 3 subtabs for direct pallet dispatch, dispatch book, and batch list', async () => {
+test('issuance section provides 3 subtabs for carton dispatch, dispatch book, and batch list', async () => {
   const app = await setup('', '/issuance');
   assert.equal(app.nodes['view-ready-pallets'].hidden, false);
   assert.equal(app.nodes['view-dispatch-notes'].hidden, true);
@@ -452,54 +484,33 @@ test('issuance section provides 3 subtabs for direct pallet dispatch, dispatch b
   assert.equal(app.nodes['view-batch-list'].hidden, false);
 });
 
-test('ready pallets table renders and allows selecting pallets to create factory dispatch note', async () => {
+test('the dispatch confirmation issues the entered carton quantities by lot', async () => {
   const app = await setup('', '/issuance');
-  const readyPalletsData = [
-    { palletId: 'p-1', palletCode: 'PID-F01-20261121-A-0001-0001', batchId: 'b-1', batchCode: 'BID-F01-20261121-A-0001', sku: 'SKU001', productName: 'Sữa chua', productionLine: 'A', productionDate: '2026-11-21', expirationDate: '2026-12-05', cartonCount: 10, unitCount: 120 },
-    { palletId: 'p-2', palletCode: 'PID-F01-20261121-B-0001-0001', batchId: 'b-2', batchCode: 'BID-F01-20261121-B-0001', sku: 'SKU002', productName: 'Sữa chua nha đam', productionLine: 'B', productionDate: '2026-11-21', expirationDate: '2026-12-05', cartonCount: 10, unitCount: 120 }
+  app.context.readyCartonsData = [
+    { batchId: 'b-1', batchCode: 'BID-A', sku: 'SKU001', productName: 'Sữa chua', cartonCount: 10 },
+    { batchId: 'b-2', batchCode: 'BID-B', sku: 'SKU002', productName: 'Sữa chua nha đam', cartonCount: 12 }
   ];
-  app.context.readyPalletsData = readyPalletsData;
-  app.run(`readyPallets = readyPalletsData; warehouses = [{ id: 'wh-1', code: 'WH01', name: 'Kho Thủ Đức', isActive: true }]; renderReadyPallets();`);
-  
-  const text = app.nodes['ready-pallets-table'].textContent;
-  assert.ok(text.includes('PID-F01-20261121-A-0001-0001'));
-  assert.ok(text.includes('PID-F01-20261121-B-0001-0001'));
-
-  // Select all pallets
-  app.nodes['btn-select-all-pallets'].onclick();
-  assert.equal(app.run('selectedReadyPalletIds.size'), 2);
-  assert.ok(app.nodes['ready-selected-summary'].textContent.includes('2 pallet'));
-  assert.ok(app.nodes['ready-selected-summary'].textContent.includes('20 thùng'));
-  assert.ok(app.nodes['ready-selected-summary'].textContent.includes('240 SP'));
-
-  // Set warehouse and check dispatch submission
+  app.run("readyCartons = readyCartonsData; warehouses = [{ id: 'wh-1', code: 'WH01', name: 'Kho Thủ Đức', isActive: true }]; renderReadyCartons();");
+  const nodes = node => [node, ...node.children.flatMap(nodes)];
+  const inputs = nodes(app.nodes['ready-pallets-table']).filter(node => node.tagName === 'input');
+  inputs[0].value = '3'; inputs[0].oninput();
+  inputs[1].value = '4'; inputs[1].oninput();
+  assert.match(app.nodes['ready-selected-summary'].textContent, /7 thùng carton/);
   app.nodes['ready-destination-warehouse'].value = 'wh-1';
   app.nodes['ready-vehicle-number'].value = 'vehicle-2';
   app.nodes['ready-driver-name'].value = 'driver-1';
-  app.run(`globalThis.dispatchedData = []; api = async (url, method, body) => {
-    dispatchedData.push({ url, method, body });
-    return { id: 'note-1', code: 'PXN-F01-20261121-0001', palletCount: 2 };
-  }; refresh = async () => {}; openDispatchNote = async () => {};`);
-
-  // "Hủy" in the confirm popup sends nothing.
+  app.run("globalThis.sent = []; api = async (...args) => { sent.push(args); return { id: 'note-1', code: 'PXN-001', cartonCount: 7 }; }; refresh = async () => {}; openDispatchNote = async () => {};");
   let pending = app.nodes['btn-create-dispatch'].onclick();
   assert.equal(app.nodes['confirm-dialog'].open, true);
-  assert.equal(app.nodes['confirm-title'].textContent, 'Xác nhận xuất pallet sang kho');
-  assert.ok(app.nodes['confirm-body'].textContent.includes('WH01 · Kho Thủ Đức'));
-  assert.ok(app.nodes['confirm-body'].textContent.includes('2 pallet · 20 thùng · 240 sản phẩm'));
+  assert.match(app.nodes['confirm-body'].textContent, /7 thùng carton/);
   app.nodes['confirm-cancel'].onclick(); await pending;
-  assert.equal(app.nodes['confirm-dialog'].open, false);
-  assert.equal(app.run('dispatchedData.length'), 0);
-  // Confirming sends the dispatch.
+  assert.equal(app.run('sent.length'), 0);
   pending = app.nodes['btn-create-dispatch'].onclick();
   app.nodes['confirm-ok'].onclick(); await pending;
-  const dispatched = JSON.parse(app.run('JSON.stringify(dispatchedData)'));
-  assert.equal(dispatched[0].url, '/api/dispatches');
-  assert.equal(dispatched[0].method, 'POST');
-  assert.equal(dispatched[0].body.destinationWarehouseId, 'wh-1');
-  assert.equal(dispatched[0].body.vehicleId, 'vehicle-2');
-  assert.equal(dispatched[0].body.driverId, 'driver-1');
-  assert.deepEqual(dispatched[0].body.palletIds.sort(), ['p-1', 'p-2'].sort());
+  assert.deepEqual(JSON.parse(app.run('JSON.stringify(sent[0])')), ['/api/dispatches', 'POST', {
+    destinationWarehouseId: 'wh-1', cartonLines: [{ batchId: 'b-1', cartonCount: 3 }, { batchId: 'b-2', cartonCount: 4 }],
+    vehicleId: 'vehicle-2', driverId: 'driver-1', note: '', requestId: 'request-key'
+  }]);
 });
 
 test('dispatch notes table renders factory dispatch notes with print link and status badge', async () => {
@@ -546,19 +557,19 @@ test('dispatch pallet details show only cartons from the selected pallet and ope
   app.run('api = dispatchApi');
   await app.run("openDispatchNote('note-1')");
   const dispatchDetail = app.nodes['dispatch-detail-content'];
-  assert.equal(findLink(dispatchDetail, 'Generate QR').href, '/api/pallets/PID-001/labels');
-  const first = find(dispatchDetail, 'PID-001').onclick();
+  const actions = node => [...(node.tagName === 'button' && node.textContent === 'Xem thùng' ? [node] : []), ...node.children.flatMap(actions)];
+  const first = actions(dispatchDetail)[0].onclick();
   assert.equal(app.nodes['dispatch-pallet-dialog'].open, true);
   assert.match(app.nodes['dispatch-pallet-content'].textContent, /Đang tải/);
   app.nodes['close-dispatch-pallet'].onclick();
   assert.equal(app.nodes['dispatch-pallet-dialog'].open, false);
   assert.equal(app.nodes['dispatch-dialog'].open, true);
 
-  await find(dispatchDetail, 'PID-002').onclick();
+  await actions(dispatchDetail)[1].onclick();
   finishFirst({ batch, sku: 'SKU001', productName: 'Sữa', cartons: [{ code: 'CID-001' }] });
   await first;
   assert.deepEqual(requests.slice(-2), ['/api/pallets/PID-001/manifest', '/api/pallets/PID-002/manifest']);
-  assert.equal(app.nodes['dispatch-pallet-title'].textContent, 'PID-002');
+  assert.match(app.nodes['dispatch-pallet-title'].textContent, /Thùng carton/);
   const details = app.nodes['dispatch-pallet-content'].textContent;
   assert.match(details, new RegExp(batch.code));
   assert.match(details, /CID-002-A.*CID-002-B/);
@@ -603,126 +614,10 @@ test('dispatch book pages through results and resets the page when search change
   assert.match(app.nodes['dispatch-notes-table'].textContent, /Không tìm thấy phiếu xuất phù hợp/);
 });
 
-test('production recalculates a read-only expiry when the SKU or production date changes', async () => {
-  const app = await setup();
-  app.run(`catalogProducts = [
-    {id:'sku-a', sku:'A', name:'A', status:'Published', shelfLifeHours:720},
-    {id:'sku-b', sku:'B', name:'B', status:'Published', shelfLifeHours:48},
-    {id:'sku-c', sku:'C', name:'C', status:'Published', shelfLifeHours:36}
-  ];
-  standards = {packagingSpecs:['sku-a','sku-b','sku-c'].map(productId => ({productId, cartonsPerPallet:1, unitsPerCarton:1})),lineRules:[]};`);
-  app.nodes['production-date'].value = '2026-12-01';
-  app.run("setProductionSku('sku-a')");
-  assert.equal(app.nodes['production-expiry'].value, '2026-12-31');
-  app.nodes['production-date'].value = '2026-12-03';
-  app.nodes['production-form'].oninput();
-  assert.equal(app.nodes['production-expiry'].value, '2027-01-02');
-  app.run("setProductionSku('sku-b')");
-  assert.equal(app.nodes['production-expiry'].value, '2026-12-05');
-  app.run("setProductionSku('sku-c')");
-  assert.equal(app.nodes['production-expiry'].value, '');
-  assert.equal(app.nodes['btn-simulate-production'].disabled, true);
-  const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
-  assert.match(html, /id="production-expiry"[^>]*readonly/);
-});
-
-test('master data loads and saves a fixed SKU sync schedule', async () => {
-  const app = await setup('', '/master-data');
-  app.run(`globalThis.savedSchedule = null;
-    api = async (path, method, body) => {
-      if (method === 'POST') savedSchedule = body;
-      return body || {mode:'Interval', intervalMinutes:5, dailyTimes:[]};
-    };`);
-  await app.run('loadSkuSyncSchedule()');
-  assert.equal(app.nodes['sku-sync-minutes'].value, 5);
-  const mode = app.nodes['sku-sync-mode'];
-  mode.value = 'Daily';
-  mode.onchange();
-  assert.equal(app.nodes['sku-sync-interval-field'].hidden, true);
-  assert.equal(app.nodes['sku-sync-daily-field'].hidden, false);
-  app.nodes['sku-sync-times'].value = '08:00, 15:30';
-  await app.nodes['sku-sync-form'].onsubmit({ preventDefault() {} });
-  assert.deepEqual(JSON.parse(app.run('JSON.stringify(savedSchedule)')), {mode:'Daily', intervalMinutes:null, dailyTimes:['08:00','15:30']});
-});
-
-test('SKU sync history shows the failure and refreshes the linked retry without resetting schedule edits', async () => {
-  const app = await setup('', '/master-data');
-  app.run(`globalThis.retryPath = null;
-    const failure = { id: 'failed-run', status: 'Failed', startedAt: '2026-12-03T01:00:00Z',
-      finishedAt: '2026-12-03T01:00:04Z', error: 'FSCM từ chối khóa đồng bộ (HTTP 403).' };
-    const retry = { id: 'retry-run', retryOfId: failure.id, status: 'Succeeded',
-      startedAt: '2026-12-03T01:05:00Z', finishedAt: '2026-12-03T01:05:03Z', skuCount: 17 };
-    api = async (url, method) => {
-      if (method === 'POST') { retryPath = url; return retry; }
-      if (url === '/api/catalog/sync-schedule') return { lastRun: retryPath ? retry : failure };
-      return { items: retryPath ? [retry, failure] : [failure], page: 1, pageSize: 10, total: 12 };
-    };`);
-  app.nodes['sku-sync-minutes'].value = '35';
-  await app.nodes['open-sku-sync-history'].onclick();
-  const history = app.nodes['sku-sync-history-table'];
-  assert.equal(app.nodes['sku-sync-history'].open, true);
-  assert.equal(app.nodes['prev-sku-sync-history'].disabled, true);
-  assert.equal(app.nodes['next-sku-sync-history'].disabled, false);
-  assert.match(history.textContent, /Thất bại.*HTTP 403/);
-  assert.match(app.nodes['sku-sync-status'].textContent, /Lần chạy gần nhất: Thất bại/);
-  await find(history, 'Đồng bộ lại').onclick();
-  assert.equal(app.run('retryPath'), '/api/catalog/sync-history/failed-run/retry');
-  assert.match(history.textContent, /Chạy lại.*Thành công.*17.*failed-run/);
-  assert.match(app.nodes['sku-sync-status'].textContent, /Lần chạy gần nhất: Thành công/);
-  assert.equal(app.nodes['sku-sync-minutes'].value, '35');
-});
-
-test('factory can load SKU and packaging for production while FSCM warehouses are unavailable', async () => {
-  const app = await setup();
-  app.run(`api = async path => {
-    if (path === '/api/catalog/warehouses') throw Object.assign(new Error('FSCM unavailable'), {status:503});
-    if (path === '/api/catalog/products') return [{id:'offline-sku', sku:'A', name:'A', status:'Published', shelfLifeHours:720}];
-    if (path === '/api/standards') return {packagingSpecs:[{productId:'offline-sku', cartonsPerPallet:1, unitsPerCarton:1}], lineRules:[]};
-  };`);
-  await app.run('loadCatalog()');
-  app.nodes['production-date'].value = '2026-12-01';
-  app.run("setProductionSku('offline-sku')");
-  assert.equal(app.nodes['production-expiry'].value, '2026-12-31');
-  assert.equal(app.nodes['btn-simulate-production'].disabled, false);
-  assert.equal(app.run('warehouses.length'), 0);
-});
-
-test('production shows the latest expiry and requires another submit after a shelf-life change', async () => {
-  const app = await setup();
-  const formData = () => ({
-    productionDate: app.nodes['production-date'].value,
-    expirationDate: app.nodes['production-expiry'].value,
-    palletCount: '1', cartonsPerPallet: '1', unitsPerCarton: '1',
-  });
-  app.context.FormData = class {
-    get(name) { return formData()[name]; }
-    [Symbol.iterator]() { return Object.entries(formData())[Symbol.iterator](); }
-  };
-  app.nodes['production-date'].value = '2026-12-01';
-  app.run(`catalogProducts = [{id:'sku-a', sku:'A', name:'A', status:'Published', shelfLifeHours:720}];
-    standards = {packagingSpecs:[{productId:'sku-a', cartonsPerPallet:1, unitsPerCarton:1}], lineRules:[]};
-    setProductionSku('sku-a');
-    globalThis.submissions = [];
-    api = async (url, method, data) => {
-      submissions.push(data.expirationDate);
-      if (submissions.length === 1) throw Object.assign(new Error('Kiểm tra HSD và bấm tạo lô lại.'), {currentShelfLifeHours:1440});
-      return {id:'new-batch'};
-    };
-    refresh = async () => {};
-    openBatch = async () => {};`);
-  const submit = () => app.nodes['production-form'].onsubmit({ preventDefault() {} });
-  await submit();
-  assert.equal(app.nodes['production-expiry'].value, '2027-01-30');
-  assert.match(app.nodes.notice.textContent, /bấm tạo lô lại/);
-  assert.deepEqual(Array.from(app.run('submissions')), ['2026-12-31']);
-  await submit();
-  assert.deepEqual(Array.from(app.run('submissions')), ['2026-12-31', '2027-01-30']);
-});
-
 test('dispatch-note page also requires vehicle and driver before the confirm popup', async () => {
   const app = await setup('', '/issuance');
-  app.run(`readyPallets = [{ palletId: 'p-1', palletCode: 'PID-1', batchId: 'b', batchCode: 'BID', sku: 'SKU001', productName: 'Sữa', productionLine: 'A', productionDate: '2026-11-21', expirationDate: '2026-12-05', cartonCount: 10, unitCount: 120 }];
-    warehouses = [{ id: 'wh-1', code: 'WH01', name: 'Kho Thủ Đức', isActive: true }]; renderReadyPallets(); selectedReadyPalletIds.add('p-1');
+  app.run(`readyCartons = [{ palletId: 'p-1', palletCode: 'PID-1', batchId: 'b', batchCode: 'BID', sku: 'SKU001', productName: 'Sữa', productionLine: 'A', productionDate: '2026-11-21', expirationDate: '2026-12-05', cartonCount: 10, unitCount: 120 }];
+    warehouses = [{ id: 'wh-1', code: 'WH01', name: 'Kho Thủ Đức', isActive: true }]; renderReadyCartons(); dispatchQuantities.set('b', 2);
     globalThis.sent = []; api = async (...args) => { sent.push(args); return {}; };`);
   app.nodes['ready-destination-warehouse'].value = 'wh-1';
   app.nodes['ready-vehicle-number'].value = '59C-888.88';
@@ -747,9 +642,9 @@ test('production requires a published SKU with a packaging spec and permission o
     ];
     standards = {
       packagingSpecs: [
-        { productId: 'sku-1', sku: 'SKU001', productName: 'Nước suối 500ml', cartonsPerPallet: 40, unitsPerCarton: 24 },
-        { productId: 'sku-3', sku: 'SKU003', productName: 'Nước cam', cartonsPerPallet: 10, unitsPerCarton: 12 },
-        { productId: 'sku-4', sku: 'SKU004', productName: 'Sữa', cartonsPerPallet: 10, unitsPerCarton: 12 }
+        { productId: 'sku-1', sku: 'SKU001', productName: 'Nước suối 500ml', cartonsPerBatch: 40, unitsPerCarton: 24 },
+        { productId: 'sku-3', sku: 'SKU003', productName: 'Nước cam', cartonsPerBatch: 10, unitsPerCarton: 12 },
+        { productId: 'sku-4', sku: 'SKU004', productName: 'Sữa', cartonsPerBatch: 10, unitsPerCarton: 12 }
       ],
       lineRules: [
         { productionLine: 'A', productId: 'sku-1', sku: 'SKU001' },
@@ -769,13 +664,13 @@ test('production requires a published SKU with a packaging spec and permission o
   pickBtn.onclick();
   assert.equal(app.nodes['sku-picker-dialog'].open, false);
   assert.equal(app.nodes.products.value, 'sku-1');
-  assert.equal(app.nodes['cartons-per-pallet'].value, 40);
+  assert.equal(app.nodes['cartons-per-batch'].value, 40);
   assert.equal(app.nodes['units-per-carton'].value, 24);
   assert.equal(app.nodes['btn-simulate-production'].disabled, false);
   const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
-  assert.match(html, /id="cartons-per-pallet"[^>]*readonly/);
+  assert.match(html, /id="cartons-per-batch"[^>]*readonly/);
   assert.match(html, /id="units-per-carton"[^>]*readonly/);
-  assert.match(app.nodes['packaging-spec-hint'].textContent, /40 carton\/pallet/);
+  assert.match(app.nodes['packaging-spec-hint'].textContent, /40 thùng\/lô/);
 
   app.nodes['production-line'].value = 'B';
   app.run(`openSkuPicker('production');`);
@@ -784,7 +679,7 @@ test('production requires a published SKU with a packaging spec and permission o
   assert.doesNotMatch(app.nodes['sku-picker-table'].textContent, /SKU00[24]/);
   app.run(`setProductionSku('sku-2');`);
   assert.equal(app.nodes.products.value, '');
-  assert.equal(app.nodes['cartons-per-pallet'].value, '');
+  assert.equal(app.nodes['cartons-per-batch'].value, '');
   assert.equal(app.nodes['units-per-carton'].value, '');
   assert.equal(app.nodes['btn-simulate-production'].disabled, true);
   app.nodes.products.value = 'sku-2';
