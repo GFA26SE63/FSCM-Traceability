@@ -24,17 +24,8 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             throw FactoryException.Validation("Mã nhà máy gồm 1–12 chữ in hoa/số; line là A, B, C hoặc D.");
         if (data.ProductionDate == default || data.ProductionDate > today)
             throw FactoryException.Validation("Nhập ngày sản xuất hợp lệ, không ở tương lai.");
-        if (data.CartonCount.HasValue || data.BatchCount.HasValue)
-        {
-            if (data.CartonCount.HasValue == data.BatchCount.HasValue ||
-                data.CartonCount is < 1 or > 9999 || data.BatchCount is < 1 or > 9999 ||
-                data.PalletCount != 0 || data.CartonsPerPallet != 0 || data.UnitsPerCarton != 0)
-                throw FactoryException.Validation("Chỉ nhập một trong hai: số thùng hoặc số lô (từ 1 đến 9.999).");
-            return;
-        }
-        if (data.PalletCount is < 1 or > 100 || data.CartonsPerPallet is < 1 or > 100 || data.UnitsPerCarton is < 1 or > 1000 ||
-            (long)data.PalletCount * data.CartonsPerPallet > 9999 || (long)data.PalletCount * data.CartonsPerPallet * data.UnitsPerCarton > 50000)
-            throw FactoryException.Validation("Mô phỏng tối đa 100 pallet, 100 carton/pallet và 50.000 sản phẩm/lô; tối đa 9.999 carton/lô.");
+        if (data.CartonCount is < 1 or > 9999)
+            throw FactoryException.Validation("Nhập số thùng của lô từ 1 đến 9.999.");
     }
 
     public async Task<FactoryBatchView[]> ListAsync(CancellationToken ct)
@@ -139,9 +130,8 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
 
     public async Task<FactorySkuPackagingSpec> UpsertPackagingSpecAsync(UpsertPackagingSpecRequest request, Guid actor, string accessToken, CancellationToken ct)
     {
-        if (request.UnitsPerCarton is < 1 or > 1000 || request.CartonsPerBatch is < 1 or > 9999 ||
-            request.CartonsPerPallet is < 1 or > 100 || (request.CartonsPerBatch is null && request.CartonsPerPallet is null))
-            throw FactoryException.Validation("Quy chuẩn đóng gói: 1–100 carton/pallet và 1–1.000 sản phẩm/carton.");
+        if (request.UnitsPerCarton is < 1 or > 1000)
+            throw FactoryException.Validation("Quy chuẩn đóng gói: 1–1.000 sản phẩm/carton.");
         var product = await fscm.ProductAsync(request.ProductId, accessToken, ct);
         if (product.Status != "Published")
             throw FactoryException.Validation("Chỉ cấu hình quy chuẩn cho SKU đang phát hành.");
@@ -155,8 +145,6 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
                 Sku = product.Sku,
                 ProductName = product.Name,
                 UnitsPerCarton = request.UnitsPerCarton,
-                CartonsPerPallet = request.CartonsPerPallet ?? 1,
-                CartonsPerBatch = request.CartonsPerBatch,
                 UpdatedByUserId = actor,
                 UpdatedAt = now
             };
@@ -167,8 +155,6 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             existing.Sku = product.Sku;
             existing.ProductName = product.Name;
             existing.UnitsPerCarton = request.UnitsPerCarton;
-            if (request.CartonsPerPallet is int legacyCount) existing.CartonsPerPallet = legacyCount;
-            if (request.CartonsPerBatch is int batchSize) existing.CartonsPerBatch = batchSize;
             existing.UpdatedByUserId = actor;
             existing.UpdatedAt = now;
         }
@@ -260,14 +246,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
                 throw FactoryException.Validation($"SKU {product.Sku} không thuộc danh sách được phép sản xuất trên Line {data.ProductionLine}.");
             var spec = await source.Set<FactorySkuPackagingSpec>().AsNoTracking().SingleOrDefaultAsync(x => x.ProductId == data.ProductId, ct)
                 ?? throw FactoryException.Validation($"SKU {product.Sku} chưa có quy chuẩn đóng gói. Khai báo quy chuẩn trong Cấu hình Master Data trước khi sản xuất.");
-            var byCarton = data.CartonCount.HasValue || data.BatchCount.HasValue;
-            if (byCarton && spec.CartonsPerBatch is null)
-                throw FactoryException.Validation($"Khai báo số thùng/lô cho SKU {product.Sku} trước khi sản xuất.");
-            if (!byCarton && (data.CartonsPerPallet != spec.CartonsPerPallet || data.UnitsPerCarton != spec.UnitsPerCarton))
-                throw FactoryException.Validation($"Số lượng không khớp quy chuẩn đóng gói của SKU {product.Sku}.");
-            var quantity = data.CartonCount ?? (data.BatchCount is int count
-                ? count * spec.CartonsPerBatch!.Value
-                : data.PalletCount * data.CartonsPerPallet);
+            var quantity = data.CartonCount;
             if (quantity > 9999 || (long)quantity * spec.UnitsPerCarton > 50000)
                 throw FactoryException.Validation("Một lô tối đa 9.999 thùng và 50.000 sản phẩm.");
             // Serializable isolation + unique key protects a daily sequence across all four lines.
@@ -278,23 +257,19 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
                 FactoryCode = data.FactoryCode, ProductionLine = data.ProductionLine, DailySequence = sequence, ProductId = product.Id, Sku = product.Sku, ProductName = product.Name,
                 ProductionDate = data.ProductionDate, ExpirationDate = expirationDate, UnitsPerCarton = spec.UnitsPerCarton,
                 ShelfLifeHoursUsed = product.ShelfLifeHours, SkuMasterUpdatedAt = product.UpdatedAt, OfflineSkuSyncedAt = offlineSyncedAt,
-                BatchCount = data.BatchCount, CartonsPerBatch = byCarton ? spec.CartonsPerBatch : null,
                 OperationKey = key, RequestHash = hash, CreatedByUserId = actor, CreatedAt = clock.GetUtcNow() };
             source.Add(batch);
             var identity = batch.Code[4..];
             var cartonSequence = 0; var unitSequence = 0;
-            for (var p = 1; p <= (byCarton ? 1 : data.PalletCount); p++)
+            var pallet = new FactoryPallet { Id = Guid.NewGuid(), ProductionBatchId = batch.Id, Code = $"STOCK-{identity}" };
+            source.Add(pallet);
+            for (var c = 0; c < quantity; c++)
             {
-                var pallet = new FactoryPallet { Id = Guid.NewGuid(), ProductionBatchId = batch.Id, Code = byCarton ? $"STOCK-{identity}" : $"PID-{identity}-{p:D4}" };
-                source.Add(pallet);
-                for (var c = 0; c < (byCarton ? quantity : data.CartonsPerPallet); c++)
-                {
-                    var carton = new FactoryCarton { Id = Guid.NewGuid(), PalletId = pallet.Id, Sequence = ++cartonSequence, Code = $"CID-{identity}-{cartonSequence:D4}" };
-                    source.Add(carton);
-                    for (var u = 0; u < spec.UnitsPerCarton; u++)
-                        source.Add(new FactoryProductUnit { Id = Guid.NewGuid(), CartonId = carton.Id, Sequence = ++unitSequence,
-                            Code = $"UID-{identity}-{unitSequence:D6}" });
-                }
+                var carton = new FactoryCarton { Id = Guid.NewGuid(), PalletId = pallet.Id, Sequence = ++cartonSequence, Code = $"CID-{identity}-{cartonSequence:D4}" };
+                source.Add(carton);
+                for (var u = 0; u < spec.UnitsPerCarton; u++)
+                    source.Add(new FactoryProductUnit { Id = Guid.NewGuid(), CartonId = carton.Id, Sequence = ++unitSequence,
+                        Code = $"UID-{identity}-{unitSequence:D6}" });
             }
             await source.SaveChangesAsync(ct); return batch.Id;
         }, ct);

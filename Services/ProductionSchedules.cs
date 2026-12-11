@@ -38,8 +38,8 @@ public sealed partial class ProductionService
     public Task<FactoryProductionSchedule> SaveScheduleAsync(SaveProductionSchedule request, Guid actor, string token, CancellationToken ct) =>
         AtomicResult(async () =>
         {
-            if (request.BatchCount is < 1 or > 9999 || request.Date == DateOnly.MinValue)
-                throw FactoryException.Validation("Chọn ngày và nhập số lô từ 1 đến 9.999.");
+            if (request.CartonCount is < 1 or > 9999 || request.Date == DateOnly.MinValue)
+                throw FactoryException.Validation("Chọn ngày và nhập số thùng dự kiến từ 1 đến 9.999.");
             var start = PeriodStart(request.Period, request.Date);
             var product = await fscm.ProductAsync(request.ProductId, token, ct);
             if (product.Status != "Published") throw FactoryException.Validation("Chọn SKU đang phát hành.");
@@ -50,16 +50,16 @@ public sealed partial class ProductionService
             {
                 var spec = await source.Set<FactorySkuPackagingSpec>().AsNoTracking()
                     .SingleOrDefaultAsync(x => x.ProductId == product.Id, ct);
-                if (spec?.CartonsPerBatch is not int cartons)
-                    throw FactoryException.Validation("Khai báo số thùng/lô cho SKU trước khi lên lịch.");
+                if (spec is null)
+                    throw FactoryException.Validation("Khai báo số sản phẩm/carton cho SKU trước khi lên lịch.");
                 schedule = new FactoryProductionSchedule
                 {
                     Id = Guid.NewGuid(), Period = request.Period, StartDate = start, ProductId = product.Id,
-                    Sku = product.Sku, ProductName = product.Name, CartonsPerBatch = cartons
+                    Sku = product.Sku, ProductName = product.Name
                 };
                 schedules.Add(schedule);
             }
-            schedule.BatchCount = request.BatchCount;
+            schedule.CartonCount = request.CartonCount;
             schedule.UpdatedByUserId = actor;
             schedule.UpdatedAt = clock.GetUtcNow();
             await source.SaveChangesAsync(ct);

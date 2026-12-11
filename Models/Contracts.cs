@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Fscm.Traceability.Models;
 
 /// <remarks>The dispatch-note fields were added later (nullable) so FSCM can group pallets of one PXN into one PNK.</remarks>
@@ -8,10 +10,11 @@ public sealed record DispatchedPallet(Guid PalletId, string PalletCode, Guid Des
 /// <summary>Dispatch note (PXN) a pallet left the factory on; null for pallets dispatched before dispatch notes existed.</summary>
 public sealed record PalletDispatchInfo(Guid PalletId, Guid? DispatchNoteId, string? DispatchCode);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SimulateProductionRequest(string FactoryCode, string ProductionLine, Guid ProductId,
-    DateOnly ProductionDate, DateOnly ExpirationDate, int PalletCount = 0, int CartonsPerPallet = 0, int UnitsPerCarton = 0,
-    int? CartonCount = null, int? BatchCount = null);
-public sealed record UpsertPackagingSpecRequest(Guid ProductId, int UnitsPerCarton, int? CartonsPerPallet = null, int? CartonsPerBatch = null);
+    DateOnly ProductionDate, DateOnly ExpirationDate, int CartonCount);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record UpsertPackagingSpecRequest(Guid ProductId, int UnitsPerCarton);
 public sealed record SetLineSkusRequest(string ProductionLine, Guid[] ProductIds);
 public sealed record ProductionStandardsResponse(FactorySkuPackagingSpec[] PackagingSpecs, FactoryLineSkuRule[] LineRules);
 public sealed record FactoryBatchView(FactoryProductionBatch Batch, string Sku, string ProductName, FactoryPallet[] Pallets, int CartonCount, int UnitCount);
@@ -77,7 +80,8 @@ public sealed record ReadyPalletView(
 public sealed record CartonDispatchLine(Guid BatchId, int CartonCount);
 public sealed record ReadyCartonBatch(Guid BatchId, string BatchCode, string Sku, string ProductName,
     DateOnly ProductionDate, DateOnly ExpirationDate, int CartonCount);
-public sealed record SaveProductionSchedule(string Period, DateOnly Date, Guid ProductId, int BatchCount);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SaveProductionSchedule(string Period, DateOnly Date, Guid ProductId, int CartonCount);
 
 public sealed record CreateDispatchNoteRequest(
     Guid DestinationWarehouseId,

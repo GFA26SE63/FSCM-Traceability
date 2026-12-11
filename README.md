@@ -28,6 +28,14 @@ Mở http://localhost:5250/ và đăng nhập bằng Admin FSCM. Backend FSCM lo
 
 Không cấu hình DB kho hoặc JWT signing secret trong traceability. Đăng nhập/kiểm tra tài khoản qua API FSCM; token được giữ trong cookie mã hóa HttpOnly của nhà máy, không trả token cho JavaScript hoặc lưu localStorage. API đăng nhập giới hạn tần suất; thao tác giao diện yêu cầu custom header để chặn form cross-site. Endpoint dịch vụ dùng khóa riêng và so sánh constant time. Chỉ expose HTTPS khi deploy để cookie Secure hoạt động.
 
+### Số lượng lô sản xuất và quy chuẩn đóng gói
+
+Mỗi lần bấm **Sản xuất & cấp mã** tạo một lô truy xuất với đúng số thùng đã nhập. Ví dụ 25 thùng, 12 sản phẩm/thùng tạo một mã lô, 25 mã carton và 300 serial sản phẩm. Không chia số thùng thành nhiều lô, không yêu cầu bội số của một kích thước lô.
+
+Master Data chỉ cấu hình `productId` và `unitsPerCarton`. API tạo lô nhận `factoryCode`, `productionLine`, `productId`, `productionDate`, `expirationDate`, `cartonCount`; không còn nhận số lô hoặc quy chuẩn thùng/lô. Giới hạn mỗi lần tạo vẫn là 9.999 thùng và 50.000 sản phẩm.
+
+Lịch sản xuất lưu `cartonCount` dự kiến trực tiếp. Migration `PlanProductionByCartonQuantity` chuyển tổng lượng lịch cũ sang trường này bằng số lô cũ nhân kích thước cũ; không xóa dữ liệu lịch sử. Chạy migration cùng bản API trước khi sử dụng giao diện mới.
+
 ### Đồng bộ danh mục SKU và sản xuất khi mất kết nối
 
 Traceability lấy toàn bộ SKU đang phát hành từ FSCM qua `GET /api/v1/factory-traceability/sku-master` bằng khóa dịch vụ. Trong **Cấu hình Master Data → Lịch đồng bộ SKU**, Admin chọn lặp lại theo phút hoặc chạy vào các giờ cố định hằng ngày theo giờ Việt Nam. Cài đặt được lưu trong DB Traceability. Worker kiểm tra lịch mỗi 15 giây. Khoảng lặp ban đầu mặc định là 5 phút. Mỗi lần đồng bộ thành công thay thế toàn bộ bản danh mục trong DB Traceability. Nếu lần đồng bộ lỗi, hệ thống giữ bản thành công gần nhất và thử lại vào kỳ sau.

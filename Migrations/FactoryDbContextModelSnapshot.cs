@@ -433,6 +433,9 @@ namespace Fscm.Traceability.Migrations
                     b.Property<int>("BatchCount")
                         .HasColumnType("integer");
 
+                    b.Property<int>("CartonCount")
+                        .HasColumnType("integer");
+
                     b.Property<int>("CartonsPerBatch")
                         .HasColumnType("integer");
 
@@ -470,6 +473,8 @@ namespace Fscm.Traceability.Migrations
 
                     b.ToTable("FACTORY_PRODUCTION_SCHEDULE", null, t =>
                         {
+                            t.HasCheckConstraint("CK_FACTORY_SCHEDULE_CartonCount", "\"CartonCount\" > 0");
+
                             t.HasCheckConstraint("CK_FACTORY_SCHEDULE_Counts", "\"BatchCount\" BETWEEN 1 AND 9999 AND \"CartonsPerBatch\" BETWEEN 1 AND 9999");
 
                             t.HasCheckConstraint("CK_FACTORY_SCHEDULE_Period", "\"Period\" IN ('day','week','month','year')");

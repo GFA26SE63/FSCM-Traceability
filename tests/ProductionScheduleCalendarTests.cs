@@ -49,7 +49,7 @@ public sealed class ProductionScheduleCalendarTests
     private static FactoryProductionSchedule Plan(string period, DateOnly start) => new()
     {
         Id = Guid.NewGuid(), Period = period, StartDate = start, ProductId = Guid.NewGuid(),
-        Sku = "SKU001", ProductName = "Demo", BatchCount = 2, CartonsPerBatch = 20,
+        Sku = "SKU001", ProductName = "Demo", CartonCount = 40,
         UpdatedByUserId = Guid.NewGuid(), UpdatedAt = DateTimeOffset.UtcNow
     };
 }

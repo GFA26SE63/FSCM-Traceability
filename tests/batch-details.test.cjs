@@ -358,19 +358,19 @@ test('production calendar and list share the same monthly plans and open a saved
     api = async (path, method, body) => {
       reads.push({ path, method, body });
       return path.includes('2026-12-01') ? [
-        {id:'week-1', period:'week', productId:'p1', startDate:'2026-11-30', sku:'SKU001', productName:'Sữa', batchCount:2, cartonsPerBatch:20, cartonCount:40},
-        {id:'day-1', period:'day', productId:'p2', startDate:'2026-12-07', sku:'SKU002', productName:'Bánh', batchCount:1, cartonsPerBatch:24, cartonCount:24},
+        {id:'week-1', period:'week', productId:'p1', startDate:'2026-11-30', sku:'SKU001', productName:'Sữa', cartonCount:40},
+        {id:'day-1', period:'day', productId:'p2', startDate:'2026-12-07', sku:'SKU002', productName:'Bánh', cartonCount:24},
       ] : [];
     };`);
   await run('loadProductionSchedules()');
   const output = nodes['schedule-rows'];
   assert.match(output.textContent, /Thứ 2/);
-  assert.match(output.textContent, /SKU001Tuần · 2 lô · 40 thùng/);
-  await find(output, 'SKU001Tuần · 2 lô · 40 thùng').onclick();
+  assert.match(output.textContent, /SKU001Tuần · 40 thùng/);
+  await find(output, 'SKU001Tuần · 40 thùng').onclick();
   assert.equal(nodes['schedule-date'].value, '2026-11-30');
   assert.equal(nodes['schedule-period'].value, 'week');
-  assert.equal(nodes['schedule-count'].value, 2);
-  assert.match(nodes['schedule-total'].textContent, /20 thùng\/lô/);
+  assert.equal(nodes['schedule-count'].value, 40);
+  assert.match(nodes['schedule-total'].textContent, /40 thùng dự kiến/);
   nodes['schedule-list-view'].onclick();
   assert.equal(nodes['schedule-list-view'].attributes['aria-pressed'], 'true');
   assert.match(output.textContent, /30\/11\/2026SKU001 · Sữa/);
@@ -450,10 +450,11 @@ test('inspection details show missing and quarantined cartons without treating t
   assert.ok(text.includes('Hỏng · cách ly')); assert.ok(text.includes('Q-01')); assert.ok(text.includes('Thiếu')); assert.ok(text.includes('C-MISSING'));
 });
 
-test('lot detail shows recorded batch count and carton standard', async () => {
+test('lot detail shows actual quantities without treating a historic standard as multiple lots', async () => {
   const app = await setup(); await app.run("openBatch('" + batchId + "')");
   app.run('batchView.batch.batchCount = 2; batchView.batch.cartonsPerBatch = 10; renderBatch()');
-  assert.match(app.nodes['batch-detail'].textContent, /Số lô2.*Thùng \/ lô10/);
+  assert.match(app.nodes['batch-detail'].textContent, /20 thùng/);
+  assert.doesNotMatch(app.nodes['batch-detail'].textContent, /Số lô|Thùng \/ lô/);
   assert.doesNotMatch(app.nodes['batch-detail'].textContent, /PID-/);
 });
 
@@ -631,6 +632,37 @@ test('dispatch-note page also requires vehicle and driver before the confirm pop
   assert.match(html, /id="ready-driver-name"[^>]*required/);
 });
 
+test('production previews exactly one lot with any positive whole carton quantity', async () => {
+  const app = await setup('', '/production');
+  app.nodes.products.value = 'sku-1';
+  app.nodes['units-per-carton'].value = '12';
+  for (const [quantity, expected] of [
+    ['600', '1 lô · 600 thùng · 7200 sản phẩm'],
+    ['605', '1 lô · 605 thùng · 7260 sản phẩm'],
+    ['25', '1 lô · 25 thùng · 300 sản phẩm'],
+    ['5', '1 lô · 5 thùng · 60 sản phẩm'],
+    ['', ''], ['-1', ''], ['1.5', ''],
+  ]) {
+    app.nodes['production-carton-count'].value = quantity;
+    app.run('total()');
+    assert.equal(app.nodes['production-total'].textContent, expected);
+  }
+  app.nodes['production-carton-count'].value = '600';
+  app.nodes['units-per-carton'].value = '24';
+  app.run('total()');
+  assert.equal(app.nodes['production-total'].textContent, '1 lô · 600 thùng · 14400 sản phẩm');
+  app.nodes['units-per-carton'].value = '';
+  app.run('total()');
+  assert.equal(app.nodes['production-total'].textContent, '');
+});
+
+test('production and Master Data no longer expose lot-size inputs', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
+  for (const id of ['production-quantity-mode', 'production-batch-count', 'cartons-per-batch', 'spec-cartons']) {
+    assert.ok(!html.includes(`id="${id}"`), id);
+  }
+});
+
 test('production requires a published SKU with a packaging spec and permission on the selected line', async () => {
   const app = await setup('', '/production');
   app.run(`
@@ -642,9 +674,9 @@ test('production requires a published SKU with a packaging spec and permission o
     ];
     standards = {
       packagingSpecs: [
-        { productId: 'sku-1', sku: 'SKU001', productName: 'Nước suối 500ml', cartonsPerBatch: 40, unitsPerCarton: 24 },
-        { productId: 'sku-3', sku: 'SKU003', productName: 'Nước cam', cartonsPerBatch: 10, unitsPerCarton: 12 },
-        { productId: 'sku-4', sku: 'SKU004', productName: 'Sữa', cartonsPerBatch: 10, unitsPerCarton: 12 }
+        { productId: 'sku-1', sku: 'SKU001', productName: 'Nước suối 500ml', unitsPerCarton: 24 },
+        { productId: 'sku-3', sku: 'SKU003', productName: 'Nước cam', unitsPerCarton: 12 },
+        { productId: 'sku-4', sku: 'SKU004', productName: 'Sữa', unitsPerCarton: 12 }
       ],
       lineRules: [
         { productionLine: 'A', productId: 'sku-1', sku: 'SKU001' },
@@ -664,13 +696,11 @@ test('production requires a published SKU with a packaging spec and permission o
   pickBtn.onclick();
   assert.equal(app.nodes['sku-picker-dialog'].open, false);
   assert.equal(app.nodes.products.value, 'sku-1');
-  assert.equal(app.nodes['cartons-per-batch'].value, 40);
   assert.equal(app.nodes['units-per-carton'].value, 24);
   assert.equal(app.nodes['btn-simulate-production'].disabled, false);
   const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
-  assert.match(html, /id="cartons-per-batch"[^>]*readonly/);
   assert.match(html, /id="units-per-carton"[^>]*readonly/);
-  assert.match(app.nodes['packaging-spec-hint'].textContent, /40 thùng\/lô/);
+  assert.match(app.nodes['packaging-spec-hint'].textContent, /24 sản phẩm\/carton/);
 
   app.nodes['production-line'].value = 'B';
   app.run(`openSkuPicker('production');`);
@@ -679,7 +709,6 @@ test('production requires a published SKU with a packaging spec and permission o
   assert.doesNotMatch(app.nodes['sku-picker-table'].textContent, /SKU00[24]/);
   app.run(`setProductionSku('sku-2');`);
   assert.equal(app.nodes.products.value, '');
-  assert.equal(app.nodes['cartons-per-batch'].value, '');
   assert.equal(app.nodes['units-per-carton'].value, '');
   assert.equal(app.nodes['btn-simulate-production'].disabled, true);
   app.nodes.products.value = 'sku-2';
