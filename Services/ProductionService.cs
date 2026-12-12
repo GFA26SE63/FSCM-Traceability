@@ -764,9 +764,8 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             await using var tx = await source.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             var result = await action(); await tx.CommitAsync(ct); return result;
         }); }
-        catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
-        { throw FactoryException.Conflict("Có thao tác đồng thời; tải lại và quét/thử lại. Không cộng tồn hai lần."); }
-        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected })
+        catch (Exception e) when (e.GetBaseException() is PostgresException
+            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected })
         { throw FactoryException.Conflict("Có thao tác đồng thời; tải lại và quét/thử lại. Không cộng tồn hai lần."); }
         catch (DbUpdateConcurrencyException) { throw FactoryException.Conflict("Dữ liệu đã thay đổi, tải lại rồi thử lại."); }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
