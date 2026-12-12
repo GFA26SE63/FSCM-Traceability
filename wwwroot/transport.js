@@ -13,7 +13,7 @@ const factoryTransport = (() => {
   }
   function hint() {
     const text = el('p', null, 'muted transport-hint');
-    text.append(document.createTextNode(error || 'Xe và tài xế được quản lý tại '), link('Master Data', '/master-data#factory-transport', '_self'));
+    text.append(document.createTextNode(error || 'Xe và tài xế được quản lý tại '), link('Xe và tài xế', '/master-data/transport', '_self'));
     if (error) text.append(button('Thử tải lại', load, 'btn-sm'));
     return text;
   }

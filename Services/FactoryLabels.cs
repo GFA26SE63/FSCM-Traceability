@@ -20,7 +20,8 @@ public static class FactoryLabels
     {
         var html = new StringBuilder(Start);
         Label(html, manifest.Batch.Code, "BATCH NHÀ MÁY", manifest.Sku, manifest.Batch);
-        Label(html, manifest.Pallet.Code, $"PALLET · {manifest.Cartons.Length} carton", manifest.Sku, manifest.Batch);
+        if (manifest.Pallet.Code.StartsWith("PID-", StringComparison.Ordinal))
+            Label(html, manifest.Pallet.Code, $"PALLET · {manifest.Cartons.Length} carton", manifest.Sku, manifest.Batch);
         foreach (var carton in manifest.Cartons) Label(html, carton.Code, $"CARTON · {manifest.Batch.UnitsPerCarton} sản phẩm", manifest.Sku, manifest.Batch);
         return html.Append("</html>").ToString();
     }
@@ -32,10 +33,9 @@ public static class FactoryLabels
     {
         var html = new StringBuilder(Start);
         var cartons = sheet.Pallets.Sum(p => p.CartonCount);
-        Label(html, sheet.Batch.Code, $"BATCH NHÀ MÁY · {sheet.Pallets.Length} pallet · {cartons} carton", sheet.Sku, sheet.Batch);
+        Label(html, sheet.Batch.Code, $"LÔ SẢN XUẤT · {cartons} thùng carton", sheet.Sku, sheet.Batch);
         foreach (var pallet in sheet.Pallets)
         {
-            Label(html, pallet.Pallet.Code, $"PALLET · {pallet.CartonCount} carton", sheet.Sku, sheet.Batch);
             if (!sheet.IncludeCartons) continue;
             foreach (var carton in pallet.Cartons)
                 Label(html, carton.Code, $"CARTON · {sheet.Batch.UnitsPerCarton} sản phẩm", sheet.Sku, sheet.Batch);
@@ -147,12 +147,11 @@ public static class FactoryLabels
       <thead>
         <tr>
           <th class='text-center' style='width: 40px;'>STT</th>
-          <th>Mã Pallet (PID)</th>
           <th>Mã Lô (BID)</th>
           <th>SKU · Tên sản phẩm</th>
           <th class='text-center'>NSX / HSD</th>
-          <th class='text-right'>Số thùng</th>
-          <th class='text-right'>Số lượng SP</th>
+          <th>Đơn vị tính</th>
+          <th class='text-right'>Số lượng</th>
           <th class='text-center'>Trạng thái</th>
         </tr>
       </thead>
@@ -165,21 +164,19 @@ public static class FactoryLabels
             sb.Append($@"
         <tr>
           <td class='text-center'>{stt++}</td>
-          <td><code>{WebUtility.HtmlEncode(p.PalletCode)}</code></td>
           <td><code>{WebUtility.HtmlEncode(p.BatchCode)}</code></td>
           <td><strong>{WebUtility.HtmlEncode(p.Sku)}</strong> · {WebUtility.HtmlEncode(p.ProductName)}</td>
           <td class='text-center'>{p.ProductionDate:dd/MM/yy} - {p.ExpirationDate:dd/MM/yy}</td>
+          <td>Thùng carton</td>
           <td class='text-right'>{p.CartonCount:N0}</td>
-          <td class='text-right'>{p.UnitCount:N0}</td>
           <td class='text-center'>{pStatusText}</td>
         </tr>");
         }
 
         sb.Append($@"
         <tr class='total-row'>
-          <td colspan='5' class='text-right'>TỔNG CỘNG ({detail.Pallets.Length} Pallet):</td>
-          <td class='text-right'>{detail.Note.CartonCount:N0} thùng</td>
-          <td class='text-right'>{detail.Note.UnitCount:N0} SP</td>
+          <td colspan='5' class='text-right'>TỔNG THÙNG CARTON</td>
+          <td class='text-right'>{detail.Note.CartonCount:N0}</td>
           <td></td>
         </tr>
       </tbody>
