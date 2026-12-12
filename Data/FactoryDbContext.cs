@@ -105,6 +105,7 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         schedule.ToTable("FACTORY_PRODUCTION_SCHEDULE", t => {
             t.HasCheckConstraint("CK_FACTORY_SCHEDULE_Period", "\"Period\" IN ('day','week','month','year')");
             t.HasCheckConstraint("CK_FACTORY_SCHEDULE_Counts", "\"BatchCount\" BETWEEN 1 AND 9999 AND \"CartonsPerBatch\" BETWEEN 1 AND 9999");
+            t.HasCheckConstraint("CK_FACTORY_SCHEDULE_CartonCount", "\"CartonCount\" > 0");
         });
         schedule.HasKey(x => x.Id);
         schedule.HasIndex(x => new { x.Period, x.StartDate, x.ProductId }).IsUnique();
