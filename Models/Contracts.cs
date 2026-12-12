@@ -12,7 +12,7 @@ public sealed record PalletDispatchInfo(Guid PalletId, Guid? DispatchNoteId, str
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SimulateProductionRequest(string FactoryCode, string ProductionLine, Guid ProductId,
-    DateOnly ProductionDate, DateOnly ExpirationDate, int CartonCount);
+    DateOnly ProductionDate, DateOnly ExpirationDate, int CartonCount, Guid? ProductionScheduleId = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpsertPackagingSpecRequest(Guid ProductId, int UnitsPerCarton);
 public sealed record SetLineSkusRequest(string ProductionLine, Guid[] ProductIds);
@@ -81,7 +81,12 @@ public sealed record CartonDispatchLine(Guid BatchId, int CartonCount);
 public sealed record ReadyCartonBatch(Guid BatchId, string BatchCode, string Sku, string ProductName,
     DateOnly ProductionDate, DateOnly ExpirationDate, int CartonCount);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SaveProductionSchedule(string Period, DateOnly Date, Guid ProductId, int CartonCount);
+public sealed record SaveProductionSchedule(string Period, DateOnly Date, Guid ProductId, int CartonCount,
+    Guid? DestinationWarehouseId = null, DateOnly? ReadyAtWarehouseDate = null,
+    ProductionDistribution[]? Distributions = null, int? ExpectedVersion = null);
+public sealed record ScheduleVersionRequest(int ExpectedVersion);
+public sealed record ProductionDistribution(Guid Id, Guid DestinationWarehouseId, int Quantity, DateOnly PlannedDispatchDate, DateOnly ReadyAtWarehouseDate, string Status = "Published");
+public sealed record ProductionSupply(Guid Id, Guid ProductId, Guid DestinationWarehouseId, int Quantity, DateOnly ReadyAtWarehouseDate, Guid PlanId, int Version, string Status, int PlannedQuantity, int ReceivedQuantity);
 
 public sealed record CreateDispatchNoteRequest(
     Guid DestinationWarehouseId,

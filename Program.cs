@@ -137,12 +137,18 @@ public sealed class Program
             await service.SetLineSkusAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
         admin.MapGet("/production-schedules", (string period, DateOnly date, ProductionService service, CancellationToken ct) =>
             service.SchedulesAsync(period, date, ct));
+        admin.MapGet("/production-schedules/available", (Guid productId, ProductionService service, CancellationToken ct) =>
+            service.AvailableSchedulesAsync(productId, ct));
         admin.MapGet("/production-schedules/calendar", (DateOnly month, ProductionService service, CancellationToken ct) =>
             service.ScheduleCalendarAsync(month, ct));
         admin.MapPost("/production-schedules", async (SaveProductionSchedule request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.SaveScheduleAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
-        admin.MapDelete("/production-schedules/{id:guid}", async (Guid id, ProductionService service, CancellationToken ct) =>
-            { await service.DeleteScheduleAsync(id, ct); return Results.NoContent(); });
+        admin.MapPost("/production-schedules/{id:guid}/publish", async (Guid id, ScheduleVersionRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
+            await service.PublishScheduleAsync(id, request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
+        admin.MapPost("/production-schedules/{id:guid}/cancel", async (Guid id, ScheduleVersionRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
+            await service.CancelScheduleAsync(id, request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ct));
+        admin.MapDelete("/production-schedules/{id:guid}", async (Guid id, int expectedVersion, HttpContext c, ProductionService service, CancellationToken ct) =>
+            { await service.CancelScheduleAsync(id, new(expectedVersion), Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ct); return Results.NoContent(); });
         admin.MapGet("/batches", (ProductionService service, CancellationToken ct) => service.ListAsync(ct)).WithMetadata(offline);
         admin.MapGet("/batches/{id:guid}", (Guid id, ProductionService service, CancellationToken ct) => service.DetailAsync(id, ct)).WithMetadata(offline);
         admin.MapGet("/batches/{id:guid}/mapping", (Guid id, ProductionService service, CancellationToken ct,
@@ -159,8 +165,8 @@ public sealed class Program
         admin.MapPost("/dispatches", async (CreateDispatchNoteRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.CreateDispatchNoteAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), c.User.Identity?.Name ?? "Admin", await Token(c), ct));
         admin.MapGet("/dispatches", (ProductionService service, CancellationToken ct) => service.ListDispatchNotesAsync(ct));
-        admin.MapGet("/dispatches/paged", (ProductionService service, CancellationToken ct, string? search, string? status, int page = 1, int pageSize = 10) =>
-            service.PageDispatchNotesAsync(search, status, page, pageSize, ct));
+        admin.MapGet("/dispatches/paged", (ProductionService service, CancellationToken ct, string? search, string? status, int page = 1, int pageSize = 10, bool oldestFirst = false) =>
+            service.PageDispatchNotesAsync(search, status, page, pageSize, ct, oldestFirst));
         admin.MapGet("/dispatches/{id:guid}", (Guid id, ProductionService service, CancellationToken ct) => service.DispatchNoteDetailAsync(id, ct));
         admin.MapGet("/dispatches/{id:guid}/replacements", async (Guid id, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.ReplacementOverviewAsync(id, await Token(c), ct));
@@ -183,6 +189,8 @@ public sealed class Program
         integration.MapGet("/pallets/{code}/manifest", (string code, ProductionService service, CancellationToken ct) => service.ManifestAsync(code, ct));
         integration.MapGet("/receipts/{id:guid}/replacement-dispatches", (Guid id, ProductionService service, CancellationToken ct) =>
             service.ReplacementDispatchesAsync(id, ct));
+        integration.MapGet("/production-supply", (DateOnly from, ProductionService service, CancellationToken ct) =>
+            service.DeliverySupplyAsync(from, ct));
         integration.MapGet("/dispatches", ([Microsoft.AspNetCore.Mvc.FromQuery] Guid[] warehouseIds,
             ProductionService service, CancellationToken ct) => service.DispatchedAsync(warehouseIds, ct));
         integration.MapGet("/pallets/dispatch-info", ([Microsoft.AspNetCore.Mvc.FromQuery] Guid[] palletIds,

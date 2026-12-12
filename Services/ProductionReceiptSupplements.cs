@@ -18,13 +18,15 @@ public sealed partial class ProductionService
                 (request.OriginalPalletId == request.ReceivedPalletId && !covered.SequenceEqual(received)))
                 throw FactoryException.Validation("Phiếu nhận bổ sung hoặc danh sách carton không hợp lệ.");
 
+            // PostgreSQL stores microseconds; compare replay timestamps at the persisted precision.
+            var receivedAt = new DateTimeOffset(request.ReceivedAt.UtcTicks - request.ReceivedAt.UtcTicks % 10, TimeSpan.Zero);
             var supplements = source.Set<FactoryReceiptSupplement>();
             var existing = await supplements.FindAsync([request.ReceiptDocumentId], ct);
             if (existing is not null)
             {
                 if (existing.ReceiptCode != code || existing.OriginalReceiptDocumentId != request.OriginalReceiptDocumentId ||
                     existing.OriginalPalletId != request.OriginalPalletId || existing.ReceivedPalletId != request.ReceivedPalletId ||
-                    existing.WarehouseId != request.WarehouseId || existing.ReceivedAt != request.ReceivedAt ||
+                    existing.WarehouseId != request.WarehouseId || existing.ReceivedAt != receivedAt ||
                     !existing.CoveredCartonCodes.SequenceEqual(covered) || !existing.ReceivedCartonCodes.SequenceEqual(received))
                     throw FactoryException.Conflict("Phiếu nhận bổ sung đã được xác nhận với nội dung khác.");
                 return existing.ReceiptDocumentId;
@@ -66,7 +68,7 @@ public sealed partial class ProductionService
             {
                 ReceiptDocumentId = request.ReceiptDocumentId, ReceiptCode = code, OriginalReceiptDocumentId = request.OriginalReceiptDocumentId,
                 OriginalPalletId = request.OriginalPalletId, ReceivedPalletId = request.ReceivedPalletId, WarehouseId = request.WarehouseId,
-                CoveredCartonCodes = covered, ReceivedCartonCodes = received, ReceivedAt = request.ReceivedAt.ToUniversalTime()
+                CoveredCartonCodes = covered, ReceivedCartonCodes = received, ReceivedAt = receivedAt
             });
             await source.SaveChangesAsync(ct);
             return request.ReceiptDocumentId;

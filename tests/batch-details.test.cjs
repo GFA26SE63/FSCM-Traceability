@@ -8,6 +8,7 @@ class Element {
   constructor(tag) { this.tagName = tag; this.children = []; this.value = ''; this.hidden = false; this.open = false; this.attributes = {}; this.events = {}; this.style = {}; this.validity = { valid: true }; this._text = ''; this.classList = { add() {}, remove() {}, toggle() {} }; }
   set textContent(value) { this._text = String(value); this.children = []; }
   get textContent() { return this._text + this.children.map(c => c.textContent || '').join(''); }
+  get options() { return this.children.filter(child => child.tagName === 'option'); }
   append(...children) { this.children.push(...children); }
   prepend(...children) { this.children.unshift(...children); }
   replaceChildren(...children) { this._text = ''; this.children = children; }
@@ -354,12 +355,13 @@ test('production calendar and list share the same monthly plans and open a saved
   const { nodes, run } = await setup('', '/production-schedules');
   nodes['schedule-view-month'].value = '2026-12';
   nodes['schedule-date'].value = '2026-12-01';
-  run(`globalThis.reads = [];
+  run(`warehouses = [{id:'warehouse', code:'WH1', name:'Kho', isActive:true}];
+    globalThis.reads = [];
     api = async (path, method, body) => {
       reads.push({ path, method, body });
       return path.includes('2026-12-01') ? [
         {id:'week-1', period:'week', productId:'p1', startDate:'2026-11-30', sku:'SKU001', productName:'Sữa', cartonCount:40},
-        {id:'day-1', period:'day', productId:'p2', startDate:'2026-12-07', sku:'SKU002', productName:'Bánh', cartonCount:24},
+        {id:'day-1', period:'day', productId:'p2', startDate:'2026-12-07', sku:'SKU002', productName:'Bánh', cartonCount:24, destinationWarehouseId:'warehouse', readyAtWarehouseDate:'2026-12-08'},
       ] : [];
     };`);
   await run('loadProductionSchedules()');
@@ -375,6 +377,8 @@ test('production calendar and list share the same monthly plans and open a saved
   assert.equal(nodes['schedule-list-view'].attributes['aria-pressed'], 'true');
   assert.match(output.textContent, /30\/11\/2026SKU001 · Sữa/);
   assert.match(output.textContent, /07\/12\/2026SKU002 · Bánh/);
+  await find(output, 'Sửa').onclick();
+  assert.equal(run('readScheduleDistributions().length'), 0);
   assert.equal(run('reads.length'), 1);
   await nodes['schedule-next-month'].onclick();
   assert.equal(run('reads[1].path'), '/api/production-schedules/calendar?month=2027-01-01');
@@ -483,6 +487,31 @@ test('issuance section provides 3 subtabs for carton dispatch, dispatch book, an
   assert.equal(app.nodes['view-ready-pallets'].hidden, true);
   assert.equal(app.nodes['view-dispatch-notes'].hidden, true);
   assert.equal(app.nodes['view-batch-list'].hidden, false);
+});
+
+test('dispatch readiness and dispatch history default to newest and support oldest first', async () => {
+  const app = await setup('', '/issuance');
+  app.run(`readyCartons = [
+    { batchId: 'one', batchCode: 'BID-OLD', sku: 'SKU001', productName: 'SKU 1', cartonCount: 5, productionDate: '2026-11-01' },
+    { batchId: 'two', batchCode: 'BID-NEW', sku: 'SKU001', productName: 'SKU 1', cartonCount: 5, productionDate: '2026-11-02' }
+  ]; renderReadyCartons();`);
+  const table = app.nodes['ready-pallets-table'];
+  assert.match(table.textContent, /BID-NEW.*BID-OLD/);
+  app.nodes['ready-sort'].value = 'oldest';
+  app.nodes['ready-sort'].onchange();
+  assert.match(table.textContent, /BID-OLD.*BID-NEW/);
+
+  app.run(`globalThis.sortRequests = []; api = async url => {
+    sortRequests.push(url);
+    return { items: [], page: 1, totalCount: 0 };
+  };`);
+  await app.run('loadDispatchNotes(2)');
+  assert.doesNotMatch(app.run('sortRequests[0]'), /oldestFirst/);
+  app.nodes['dispatch-notes-sort'].value = 'oldest';
+  await app.nodes['dispatch-notes-sort'].onchange();
+  const requested = new URL(app.run('sortRequests[1]'), 'http://factory.test').searchParams;
+  assert.equal(requested.get('page'), '1');
+  assert.equal(requested.get('oldestFirst'), 'true');
 });
 
 test('the dispatch confirmation issues the entered carton quantities by lot', async () => {
@@ -736,4 +765,56 @@ test('production requires a published SKU with a packaging spec and permission o
   app.run('renderRuleSkusTable();');
   assert.doesNotMatch(app.nodes['rule-skus-table'].textContent, /SKU001/);
   assert.match(app.nodes['rule-skus-table'].textContent, /SKU002/);
+});
+
+test('schedule editing restores warehouse dates and stable multiwarehouse distributions and saves a versioned draft', async () => {
+  const app = await setup('', '/production-schedules');
+  app.run(`warehouses = [{id:'w1',code:'WH1',name:'One',isActive:true},{id:'w2',code:'WH2',name:'Two',isActive:true}];
+    globalThis.plan = {id:'plan',period:'day',productId:'p',startDate:'2026-12-12',cartonCount:100,status:'Published',version:2,
+      distributions:[{id:'d1',destinationWarehouseId:'w1',quantity:60,plannedDispatchDate:'2026-12-12',readyAtWarehouseDate:'2026-12-13'},
+        {id:'d2',destinationWarehouseId:'w2',quantity:30,plannedDispatchDate:'2026-12-13',readyAtWarehouseDate:'2026-12-14'}]};
+    scheduleRows=[plan]; editSchedule(plan);`);
+  assert.match(app.nodes['schedule-total'].textContent, /10 thùng chưa phân phối/);
+  assert.equal(app.run('readScheduleDistributions()[1].destinationWarehouseId'), 'w2');
+  assert.equal(app.run('readScheduleDistributions()[1].readyAtWarehouseDate'), '2026-12-14');
+  assert.equal(app.run('readScheduleDistributions()[0].id'), 'd1');
+  app.nodes['schedule-add-distribution'].onclick();
+  assert.equal(app.run('readScheduleDistributions().length'), 3);
+  await find(app.nodes['schedule-distributions'], 'Bỏ dòng').onclick();
+  assert.equal(app.run('readScheduleDistributions()[0].id'), 'd2');
+  app.run('editSchedule(plan)');
+  app.run("globalThis.writes=[]; api=async(path,method,body)=>{ if(method==='POST') {writes.push({path,body}); return plan;} return [plan]; }");
+  await app.nodes['production-schedule-form'].onsubmit({preventDefault(){}});
+  assert.equal(app.run('writes[0].body.expectedVersion'), 2);
+  assert.equal(app.run('writes[0].body.distributions.length'), 2);
+  assert.equal(app.run('writes[0].body.distributions[0].quantity'), 60);
+  app.run("editSchedule({...plan, distributions:undefined, destinationWarehouseId:'w1', readyAtWarehouseDate:'2026-12-15'})");
+  assert.equal(app.run('readScheduleDistributions()[0].destinationWarehouseId'), 'w1');
+  assert.equal(app.run('readScheduleDistributions()[0].readyAtWarehouseDate'), '2026-12-15');
+});
+
+test('factory release and cancel actions send expected version and render physical per-warehouse actuals', async () => {
+  const app = await setup('', '/production-schedules');
+  app.run(`globalThis.plan={id:'plan',period:'day',startDate:'2026-12-12',sku:'SKU',productName:'Milk',cartonCount:100,status:'PendingChanges',version:4,publishedVersion:2,
+    producedQuantity:10,dispatchedQuantity:8,receivedQuantity:6,distributions:[],actualDistributions:[{id:'d',destinationWarehouseId:'w',quantity:54,plannedQuantity:60,receivedQuantity:6,readyAtWarehouseDate:'2026-12-13',status:'Published'}]};
+    warehouses=[{id:'w',code:'WH',name:'Kho'}]; scheduleRows=[plan]; scheduleView='list'; renderSchedules();
+    globalThis.writes=[]; api=async(path,method,body)=>{ if(method==='POST') writes.push({path,body}); return [plan]; };`);
+  assert.match(app.nodes['schedule-rows'].textContent, /PendingChanges/);
+  assert.match(app.nodes['schedule-rows'].textContent, /WH/);
+  await find(app.nodes['schedule-rows'], 'Phát hành').onclick();
+  assert.equal(app.run('writes[0].path'), '/api/production-schedules/plan/publish');
+  assert.equal(app.run('writes[0].body.expectedVersion'), 4);
+  await find(app.nodes['schedule-rows'], 'Hủy phát hành').onclick();
+  assert.equal(app.run('writes[1].path'), '/api/production-schedules/plan/cancel');
+});
+
+test('production form offers released plans for explicit early or delayed batch linkage', async () => {
+  const app = await setup('', '/production');
+  app.nodes.products.value = 'p';
+  app.run(`api=async path => [{id:'plan',sku:'SKU',period:'day',startDate:'2026-12-11',publishedCartonCount:40,producedQuantity:10,publishedVersion:2}];`);
+  await app.run('loadProductionPlanOptions()');
+  assert.match(app.nodes['production-plan'].textContent, /30 thùng/);
+  app.nodes['production-plan'].value = 'plan';
+  await app.run('loadProductionPlanOptions()');
+  assert.equal(app.nodes['production-plan'].value, 'plan');
 });
