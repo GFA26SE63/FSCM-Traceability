@@ -41,6 +41,10 @@ public sealed partial class ProductionService
             if (request.CartonCount is < 1 or > 9999 || request.Date == DateOnly.MinValue)
                 throw FactoryException.Validation("Chọn ngày và nhập số thùng dự kiến từ 1 đến 9.999.");
             var start = PeriodStart(request.Period, request.Date);
+            if (request.DestinationWarehouseId.HasValue != request.ReadyAtWarehouseDate.HasValue || request.ReadyAtWarehouseDate < start)
+                throw FactoryException.Validation("Chọn cả kho đích và ngày sẵn sàng tại kho, không trước ngày sản xuất.");
+            if (request.DestinationWarehouseId is { } warehouseId)
+                _ = await fscm.WarehouseAsync(warehouseId, token, ct);
             var product = await fscm.ProductAsync(request.ProductId, token, ct);
             if (product.Status != "Published") throw FactoryException.Validation("Chọn SKU đang phát hành.");
             var schedules = source.Set<FactoryProductionSchedule>();
@@ -60,11 +64,20 @@ public sealed partial class ProductionService
                 schedules.Add(schedule);
             }
             schedule.CartonCount = request.CartonCount;
+            schedule.DestinationWarehouseId = request.DestinationWarehouseId;
+            schedule.ReadyAtWarehouseDate = request.ReadyAtWarehouseDate;
             schedule.UpdatedByUserId = actor;
             schedule.UpdatedAt = clock.GetUtcNow();
             await source.SaveChangesAsync(ct);
             return schedule;
         }, ct);
+
+    public async Task<object[]> DeliverySupplyAsync(DateOnly from, CancellationToken ct) =>
+        (await source.Set<FactoryProductionSchedule>().AsNoTracking()
+            .Where(x => x.Period == "day" && x.DestinationWarehouseId != null && x.ReadyAtWarehouseDate >= from)
+            .OrderBy(x => x.ReadyAtWarehouseDate).ToArrayAsync(ct))
+        .Select(x => (object)new { x.Id, x.ProductId, DestinationWarehouseId = x.DestinationWarehouseId!.Value,
+            Quantity = x.CartonCount, ReadyAtWarehouseDate = x.ReadyAtWarehouseDate!.Value }).ToArray();
 
     public Task<int> DeleteScheduleAsync(Guid id, CancellationToken ct) =>
         source.Set<FactoryProductionSchedule>().Where(x => x.Id == id).ExecuteDeleteAsync(ct);

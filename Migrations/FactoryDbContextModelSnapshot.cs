@@ -439,6 +439,9 @@ namespace Fscm.Traceability.Migrations
                     b.Property<int>("CartonsPerBatch")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("DestinationWarehouseId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Period")
                         .IsRequired()
                         .HasMaxLength(5)
@@ -451,6 +454,9 @@ namespace Fscm.Traceability.Migrations
                         .IsRequired()
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
+
+                    b.Property<DateOnly?>("ReadyAtWarehouseDate")
+                        .HasColumnType("date");
 
                     b.Property<string>("Sku")
                         .IsRequired()

@@ -183,6 +183,8 @@ public sealed class Program
         integration.MapGet("/pallets/{code}/manifest", (string code, ProductionService service, CancellationToken ct) => service.ManifestAsync(code, ct));
         integration.MapGet("/receipts/{id:guid}/replacement-dispatches", (Guid id, ProductionService service, CancellationToken ct) =>
             service.ReplacementDispatchesAsync(id, ct));
+        integration.MapGet("/production-supply", (DateOnly from, ProductionService service, CancellationToken ct) =>
+            service.DeliverySupplyAsync(from, ct));
         integration.MapGet("/dispatches", ([Microsoft.AspNetCore.Mvc.FromQuery] Guid[] warehouseIds,
             ProductionService service, CancellationToken ct) => service.DispatchedAsync(warehouseIds, ct));
         integration.MapGet("/pallets/dispatch-info", ([Microsoft.AspNetCore.Mvc.FromQuery] Guid[] palletIds,

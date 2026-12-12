@@ -81,7 +81,8 @@ public sealed record CartonDispatchLine(Guid BatchId, int CartonCount);
 public sealed record ReadyCartonBatch(Guid BatchId, string BatchCode, string Sku, string ProductName,
     DateOnly ProductionDate, DateOnly ExpirationDate, int CartonCount);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SaveProductionSchedule(string Period, DateOnly Date, Guid ProductId, int CartonCount);
+public sealed record SaveProductionSchedule(string Period, DateOnly Date, Guid ProductId, int CartonCount,
+    Guid? DestinationWarehouseId = null, DateOnly? ReadyAtWarehouseDate = null);
 
 public sealed record CreateDispatchNoteRequest(
     Guid DestinationWarehouseId,
