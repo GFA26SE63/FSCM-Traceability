@@ -8,6 +8,7 @@ class Element {
   constructor(tag) { this.tagName = tag; this.children = []; this.value = ''; this.hidden = false; this.open = false; this.attributes = {}; this.events = {}; this.style = {}; this.validity = { valid: true }; this._text = ''; this.classList = { add() {}, remove() {}, toggle() {} }; }
   set textContent(value) { this._text = String(value); this.children = []; }
   get textContent() { return this._text + this.children.map(c => c.textContent || '').join(''); }
+  get options() { return this.children.filter(child => child.tagName === 'option'); }
   append(...children) { this.children.push(...children); }
   prepend(...children) { this.children.unshift(...children); }
   replaceChildren(...children) { this._text = ''; this.children = children; }
@@ -354,12 +355,13 @@ test('production calendar and list share the same monthly plans and open a saved
   const { nodes, run } = await setup('', '/production-schedules');
   nodes['schedule-view-month'].value = '2026-12';
   nodes['schedule-date'].value = '2026-12-01';
-  run(`globalThis.reads = [];
+  run(`warehouses = [{id:'warehouse', code:'WH1', name:'Kho', isActive:true}];
+    globalThis.reads = [];
     api = async (path, method, body) => {
       reads.push({ path, method, body });
       return path.includes('2026-12-01') ? [
         {id:'week-1', period:'week', productId:'p1', startDate:'2026-11-30', sku:'SKU001', productName:'Sữa', cartonCount:40},
-        {id:'day-1', period:'day', productId:'p2', startDate:'2026-12-07', sku:'SKU002', productName:'Bánh', cartonCount:24},
+        {id:'day-1', period:'day', productId:'p2', startDate:'2026-12-07', sku:'SKU002', productName:'Bánh', cartonCount:24, destinationWarehouseId:'warehouse', readyAtWarehouseDate:'2026-12-08'},
       ] : [];
     };`);
   await run('loadProductionSchedules()');
@@ -375,6 +377,8 @@ test('production calendar and list share the same monthly plans and open a saved
   assert.equal(nodes['schedule-list-view'].attributes['aria-pressed'], 'true');
   assert.match(output.textContent, /30\/11\/2026SKU001 · Sữa/);
   assert.match(output.textContent, /07\/12\/2026SKU002 · Bánh/);
+  await find(output, 'Sửa').onclick();
+  assert.equal(nodes['schedule-warehouse'].value, '');
   assert.equal(run('reads.length'), 1);
   await nodes['schedule-next-month'].onclick();
   assert.equal(run('reads[1].path'), '/api/production-schedules/calendar?month=2027-01-01');

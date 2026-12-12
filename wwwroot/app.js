@@ -1040,6 +1040,8 @@ function selectedSchedule() {
 
 function syncScheduleCount() {
   $('schedule-count').value = selectedSchedule()?.cartonCount ?? 1;
+  $('schedule-warehouse').value = selectedSchedule()?.destinationWarehouseId || '';
+  $('schedule-ready-date').value = selectedSchedule()?.readyAtWarehouseDate || '';
   updateScheduleTotal();
 }
 
@@ -1120,6 +1122,10 @@ function renderSchedules() {
 }
 
 async function loadProductionSchedules() {
+  if (!warehouses.length) warehouses = await api('/api/catalog/warehouses');
+  const destination = $('schedule-warehouse');
+  if (destination && destination.options.length < 2)
+    destination.append(...warehouses.filter(w => w.isActive).map(w => new Option(w.code + ' · ' + w.name, w.id)));
   const token = ++scheduleLoad;
   const month = scheduleMonth.value;
   scheduleRows = null;
@@ -1186,7 +1192,8 @@ if (page === 'production-schedules') {
     event.preventDefault();
     return run(async () => {
       await api('/api/production-schedules', 'POST', { period: $('schedule-period').value, date: scheduleDate.value,
-        productId: $('schedule-sku').value, cartonCount: Number($('schedule-count').value) });
+        productId: $('schedule-sku').value, cartonCount: Number($('schedule-count').value),
+        destinationWarehouseId: $('schedule-warehouse').value || null, readyAtWarehouseDate: $('schedule-ready-date').value || null });
       await loadProductionSchedules();
       notice('Đã lưu lịch sản xuất.');
     });

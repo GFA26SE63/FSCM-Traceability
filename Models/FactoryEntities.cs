@@ -119,6 +119,8 @@ public sealed class FactoryLineSkuRule
 
 public sealed class FactoryProductionSchedule
 {
+    public Guid? DestinationWarehouseId { get; set; }
+    public DateOnly? ReadyAtWarehouseDate { get; set; }
     public Guid Id { get; set; }
     public string Period { get; set; } = "";
     public DateOnly StartDate { get; set; }
