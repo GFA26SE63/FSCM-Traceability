@@ -138,6 +138,7 @@
               </label>
               <label id="production-carton-field">Số thùng<input name="cartonCount" id="production-carton-count" type="number" min="1" max="9999" step="1" value="1" required /></label>
               <label>Sản phẩm / thùng<input id="units-per-carton" type="number" readonly /></label>
+              <label>Kế hoạch sản xuất<select id="production-plan"><option value="">Tự liên kết kế hoạch trong ngày</option></select><small id="production-plan-hint" class="muted">Chọn kế hoạch khi sản xuất sớm hoặc trễ.</small></label>
             </div>
             <div class="form-footer">
               <div>
@@ -156,12 +157,15 @@
               <label>Ngày thuộc kỳ<input id="schedule-date" type="date" min="0001-01-01" max="9999-12-31" required /></label>
               <label>SKU<select id="schedule-sku" required></select></label>
               <label>Số thùng dự kiến<input id="schedule-count" type="number" min="1" max="9999" step="1" value="1" required /></label>
-              <label>Kho đích dự kiến<select id="schedule-warehouse"><option value="">Chưa xác định</option></select></label>
-              <label>Ngày hàng sẵn sàng tại kho<input id="schedule-ready-date" type="date" /></label>
             </div>
+            <h2>Phân phối đến kho</h2>
+            <p class="muted">Chỉ số thùng đã phân phối và phát hành mới được dùng để hẹn giao hàng.</p>
+            <div id="schedule-distributions"></div>
+            <button type="button" id="schedule-add-distribution">Thêm kho / ngày nhận</button>
+            <div id="schedule-state" role="status" aria-live="polite"></div>
             <div class="form-footer">
               <output id="schedule-total"></output>
-              <button class="primary">Lưu lịch sản xuất</button>
+              <button class="primary">Lưu bản nháp</button>
             </div>
           </form>
           <div class="schedule-browser">

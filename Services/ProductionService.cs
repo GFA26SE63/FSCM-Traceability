@@ -253,7 +253,8 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             var sequence = (await source.Set<FactoryProductionBatch>().Where(x => x.FactoryCode == data.FactoryCode && x.ProductionDate == data.ProductionDate)
                 .MaxAsync(x => (int?)x.DailySequence, ct) ?? 0) + 1;
             if (sequence > 9999) throw FactoryException.Conflict("Đã hết dải 4 số cho ngày sản xuất này.");
-            var batch = new FactoryProductionBatch { Id = Guid.NewGuid(), Code = BatchCode(data.FactoryCode, data.ProductionDate, data.ProductionLine, sequence),
+            var scheduleId = await ResolveProductionScheduleAsync(data, ct);
+            var batch = new FactoryProductionBatch { Id = Guid.NewGuid(), ProductionScheduleId = scheduleId, Code = BatchCode(data.FactoryCode, data.ProductionDate, data.ProductionLine, sequence),
                 FactoryCode = data.FactoryCode, ProductionLine = data.ProductionLine, DailySequence = sequence, ProductId = product.Id, Sku = product.Sku, ProductName = product.Name,
                 ProductionDate = data.ProductionDate, ExpirationDate = expirationDate, UnitsPerCarton = spec.UnitsPerCarton,
                 ShelfLifeHoursUsed = product.ShelfLifeHours, SkuMasterUpdatedAt = product.UpdatedAt, OfflineSkuSyncedAt = offlineSyncedAt,
@@ -763,9 +764,8 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             await using var tx = await source.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             var result = await action(); await tx.CommitAsync(ct); return result;
         }); }
-        catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
-        { throw FactoryException.Conflict("Có thao tác đồng thời; tải lại và quét/thử lại. Không cộng tồn hai lần."); }
-        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected })
+        catch (Exception e) when (e.GetBaseException() is PostgresException
+            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected })
         { throw FactoryException.Conflict("Có thao tác đồng thời; tải lại và quét/thử lại. Không cộng tồn hai lần."); }
         catch (DbUpdateConcurrencyException) { throw FactoryException.Conflict("Dữ liệu đã thay đổi, tải lại rồi thử lại."); }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
