@@ -49,6 +49,7 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
             t.HasCheckConstraint("CK_FACTORY_BATCH_Line", "\"ProductionLine\" IN ('A','B','C','D')");
             t.HasCheckConstraint("CK_FACTORY_BATCH_Count", "\"DailySequence\" BETWEEN 1 AND 9999 AND \"UnitsPerCarton\" > 0");
         });
+        b.HasOne<FactoryProductionSchedule>().WithMany().HasForeignKey(x => x.ProductionScheduleId).OnDelete(DeleteBehavior.Restrict);
         b.HasKey(x => x.Id); b.Property(x => x.Code).HasMaxLength(80); b.Property(x => x.FactoryCode).HasMaxLength(12);
         b.Property(x => x.Sku).HasMaxLength(50); b.Property(x => x.ProductName).HasMaxLength(300);
         b.Property(x => x.ProductionLine).HasMaxLength(1); b.Property(x => x.OperationKey).HasMaxLength(100); b.Property(x => x.RequestHash).HasMaxLength(64);
@@ -108,6 +109,10 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
             t.HasCheckConstraint("CK_FACTORY_SCHEDULE_CartonCount", "\"CartonCount\" > 0");
         });
         schedule.HasKey(x => x.Id);
+        schedule.Property(x => x.Version).IsConcurrencyToken();
+        schedule.Property(x => x.Status).HasMaxLength(20);
+        schedule.Property(x => x.DistributionsJson).HasColumnType("jsonb");
+        schedule.Property(x => x.ReleasedDistributionsJson).HasColumnType("jsonb");
         schedule.HasIndex(x => new { x.Period, x.StartDate, x.ProductId }).IsUnique();
         schedule.Property(x => x.Period).HasMaxLength(5);
         schedule.Property(x => x.Sku).HasMaxLength(50);

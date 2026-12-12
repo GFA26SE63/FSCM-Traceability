@@ -384,6 +384,9 @@ namespace Fscm.Traceability.Migrations
                         .HasMaxLength(1)
                         .HasColumnType("character varying(1)");
 
+                    b.Property<Guid?>("ProductionScheduleId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("RequestHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -410,6 +413,8 @@ namespace Fscm.Traceability.Migrations
 
                     b.HasIndex("OperationKey")
                         .IsUnique();
+
+                    b.HasIndex("ProductionScheduleId");
 
                     b.HasIndex("FactoryCode", "ProductionDate", "DailySequence")
                         .IsUnique();
@@ -442,6 +447,10 @@ namespace Fscm.Traceability.Migrations
                     b.Property<Guid?>("DestinationWarehouseId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("DistributionsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("Period")
                         .IsRequired()
                         .HasMaxLength(5)
@@ -455,8 +464,18 @@ namespace Fscm.Traceability.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<int>("PublishedCartonCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PublishedVersion")
+                        .HasColumnType("integer");
+
                     b.Property<DateOnly?>("ReadyAtWarehouseDate")
                         .HasColumnType("date");
+
+                    b.Property<string>("ReleasedDistributionsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
 
                     b.Property<string>("Sku")
                         .IsRequired()
@@ -466,11 +485,20 @@ namespace Fscm.Traceability.Migrations
                     b.Property<DateOnly>("StartDate")
                         .HasColumnType("date");
 
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("UpdatedByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
 
                     b.HasKey("Id");
 
@@ -743,6 +771,14 @@ namespace Fscm.Traceability.Migrations
                         .HasForeignKey("CartonId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Fscm.Traceability.Models.FactoryProductionBatch", b =>
+                {
+                    b.HasOne("Fscm.Traceability.Models.FactoryProductionSchedule", null)
+                        .WithMany()
+                        .HasForeignKey("ProductionScheduleId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Fscm.Traceability.Models.FactoryReceiptSupplement", b =>
