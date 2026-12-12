@@ -8,7 +8,7 @@
     <script src="/report-workbook.js" defer></script>
     <script src="/reports.js?v=factory-reports-4" defer></script>
     <script src="/transport.js?v=2" defer></script>
-    <script src="/app.js?v=factory-single-lot-1" defer></script>
+    <script src="/app.js?v=factory-dispatch-sort-1" defer></script>
   </head>
   <body>
     <header>
@@ -212,6 +212,10 @@
               <div class="dispatch-filters-bar">
                 <input id="ready-search" placeholder="Tìm theo lô, SKU hoặc sản phẩm…" autocomplete="off" />
                 <select id="ready-sku-filter"><option value="">Tất cả SKU</option></select>
+                <select id="ready-sort" aria-label="Sắp xếp lô hàng theo ngày sản xuất">
+                  <option value="newest">Mới nhất</option>
+                  <option value="oldest">Cũ nhất</option>
+                </select>
                 <span id="ready-pallet-count-label" class="muted"></span>
               </div>
             </div>
@@ -226,6 +230,10 @@
             </div>
             <div class="dispatch-filters-bar">
               <input id="dispatch-notes-search" type="search" aria-label="Tìm phiếu xuất theo mã PXN, kho nhận, biển số hoặc tài xế" placeholder="Mã PXN, kho, xe, tài xế…" maxlength="200" autocomplete="off" />
+              <select id="dispatch-notes-sort" aria-label="Sắp xếp theo thời gian xuất xưởng">
+                <option value="newest">Mới nhất</option>
+                <option value="oldest">Cũ nhất</option>
+              </select>
               <select id="dispatch-notes-status" aria-label="Trạng thái phiếu xuất">
                 <option value="">Tất cả trạng thái</option>
                 <option value="Dispatched">Đang vận chuyển</option>
