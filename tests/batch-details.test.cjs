@@ -484,6 +484,31 @@ test('issuance section provides 3 subtabs for carton dispatch, dispatch book, an
   assert.equal(app.nodes['view-batch-list'].hidden, false);
 });
 
+test('dispatch readiness and dispatch history default to newest and support oldest first', async () => {
+  const app = await setup('', '/issuance');
+  app.run(`readyCartons = [
+    { batchId: 'one', batchCode: 'BID-OLD', sku: 'SKU001', productName: 'SKU 1', cartonCount: 5, productionDate: '2026-11-01' },
+    { batchId: 'two', batchCode: 'BID-NEW', sku: 'SKU001', productName: 'SKU 1', cartonCount: 5, productionDate: '2026-11-02' }
+  ]; renderReadyCartons();`);
+  const table = app.nodes['ready-pallets-table'];
+  assert.match(table.textContent, /BID-NEW.*BID-OLD/);
+  app.nodes['ready-sort'].value = 'oldest';
+  app.nodes['ready-sort'].onchange();
+  assert.match(table.textContent, /BID-OLD.*BID-NEW/);
+
+  app.run(`globalThis.sortRequests = []; api = async url => {
+    sortRequests.push(url);
+    return { items: [], page: 1, totalCount: 0 };
+  };`);
+  await app.run('loadDispatchNotes(2)');
+  assert.doesNotMatch(app.run('sortRequests[0]'), /oldestFirst/);
+  app.nodes['dispatch-notes-sort'].value = 'oldest';
+  await app.nodes['dispatch-notes-sort'].onchange();
+  const requested = new URL(app.run('sortRequests[1]'), 'http://factory.test').searchParams;
+  assert.equal(requested.get('page'), '1');
+  assert.equal(requested.get('oldestFirst'), 'true');
+});
+
 test('the dispatch confirmation issues the entered carton quantities by lot', async () => {
   const app = await setup('', '/issuance');
   app.context.readyCartonsData = [

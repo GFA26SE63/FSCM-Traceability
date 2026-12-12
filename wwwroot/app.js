@@ -189,6 +189,13 @@ function renderReadyCartons() {
   const sku = $('ready-sku-filter').value;
   const filtered = readyCartons.filter(row => (!sku || row.sku === sku) &&
     [row.batchCode, row.sku, row.productName].some(value => value.toUpperCase().includes(search)));
+  const direction = $('ready-sort').value === 'oldest' ? 1 : -1;
+  filtered.sort((a, b) => {
+    if (!a.productionDate || !b.productionDate) {
+      return Number(!a.productionDate) - Number(!b.productionDate) || a.batchCode.localeCompare(b.batchCode);
+    }
+    return direction * a.productionDate.localeCompare(b.productionDate) || a.batchCode.localeCompare(b.batchCode);
+  });
   $('ready-pallet-count-label').textContent = filtered.length + ' lô sẵn sàng xuất';
   $('ready-pallets-table').replaceChildren(table(['Mã lô', 'SKU · Sản phẩm', 'NSX / HSD', 'Thùng sẵn sàng', 'Thùng xuất'], filtered.map(row => {
     const quantity = cartonQuantityInput(row.cartonCount, dispatchQuantities.get(row.batchId), 'Số thùng xuất của ' + row.batchCode);
@@ -209,6 +216,7 @@ async function loadDispatchNotes(page = dispatchPage) {
   const params = new URLSearchParams({ page: String(page), pageSize: String(DISPATCH_PAGE_SIZE) });
   if (search) params.set('search', search);
   if (status) params.set('status', status);
+  if ($('dispatch-notes-sort').value === 'oldest') params.set('oldestFirst', 'true');
   const pager = $('dispatch-notes-pager');
   pager.inert = true;
   try {
@@ -553,10 +561,12 @@ if ($('tab-dispatch-notes')) $('tab-dispatch-notes').onclick = () => setIssuance
 if ($('tab-batch-list')) $('tab-batch-list').onclick = () => setIssuanceSubtab('batch-list');
 
 if ($('ready-search')) $('ready-search').oninput = () => renderReadyCartons();
+if ($('ready-sort')) $('ready-sort').onchange = () => renderReadyCartons();
 if ($('ready-sku-filter')) $('ready-sku-filter').onchange = () => renderReadyCartons();
 if ($('ready-destination-warehouse')) $('ready-destination-warehouse').onchange = () => renderReadyCartons();
 
 if ($('dispatch-notes-search')) $('dispatch-notes-search').oninput = () => loadDispatchNotes(1);
+if ($('dispatch-notes-sort')) $('dispatch-notes-sort').onchange = () => loadDispatchNotes(1);
 if ($('dispatch-notes-status')) $('dispatch-notes-status').onchange = () => loadDispatchNotes(1);
 if ($('btn-refresh-dispatches')) $('btn-refresh-dispatches').onclick = () => run(async () => {
   if (await loadDispatchNotes()) notice('Đã cập nhật sổ phiếu xuất kho nhà máy.');

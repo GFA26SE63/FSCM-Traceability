@@ -509,7 +509,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
         return await SummarizeDispatchNotesAsync(notes, ct);
     }
 
-    public async Task<FactoryDispatchNotePage> PageDispatchNotesAsync(string? search, string? status, int page, int pageSize, CancellationToken ct)
+    public async Task<FactoryDispatchNotePage> PageDispatchNotesAsync(string? search, string? status, int page, int pageSize, CancellationToken ct, bool oldestFirst = false)
     {
         search = search?.Trim();
         if (page < 1 || pageSize is < 1 or > 100 || search?.Length > 200)
@@ -541,7 +541,9 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
 
         var total = await query.CountAsync(ct);
         page = Math.Min(page, Math.Max(1, (int)Math.Ceiling((double)total / pageSize)));
-        var notes = await query.OrderByDescending(x => x.DispatchedAt).ThenByDescending(x => x.Code)
+        var sorted = oldestFirst ? query.OrderBy(x => x.DispatchedAt).ThenBy(x => x.Code)
+            : query.OrderByDescending(x => x.DispatchedAt).ThenByDescending(x => x.Code);
+        var notes = await sorted.ThenBy(x => x.Id)
             .Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(ct);
         return new(await SummarizeDispatchNotesAsync(notes, ct), page, pageSize, total);
     }
