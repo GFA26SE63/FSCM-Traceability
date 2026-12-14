@@ -13,6 +13,7 @@ public interface IFscmGateway
     Task<FscmWarehouse> WarehouseAsync(Guid id, string accessToken, CancellationToken ct);
     Task<FscmProduct[]> ProductsAsync(string accessToken, CancellationToken ct);
     Task<FscmProduct[]> SkuMasterAsync(CancellationToken ct);
+    Task<PublishedSchedule> ActiveProductionSchedulesAsync(CancellationToken ct);
     Task<FscmWarehouse[]> WarehousesAsync(string accessToken, CancellationToken ct);
     Task<Guid[]> HeldProductionIdsAsync(Guid[] batchIds, CancellationToken ct);
     Task<WarehouseShortage[]> ReceiptShortagesAsync(Guid receiptId, string accessToken, CancellationToken ct);
@@ -56,6 +57,26 @@ public sealed class FscmGateway(HttpClient http, IConfiguration configuration) :
         if (string.IsNullOrWhiteSpace(key) || key.Length < 32)
             throw new FactoryException(503, "Chưa cấu hình khóa đồng bộ danh mục SKU với FSCM.");
         return Send<FscmProduct[]>(HttpMethod.Get, "api/v1/factory-traceability/sku-master", null, null, ct, integrationKey: key);
+    }
+    public async Task<PublishedSchedule> ActiveProductionSchedulesAsync(CancellationToken ct)
+    {
+        var key = configuration["Integration:ApiKey"];
+        if (string.IsNullOrWhiteSpace(key) || key.Length < 32)
+            throw new FactoryException(503, "Chưa cấu hình khóa kết nối lịch sản xuất với FSCM.");
+        try
+        {
+            return await Send<PublishedSchedule>(HttpMethod.Get,
+                "api/v1/factory-traceability/production-schedules/active", null, null, ct, integrationKey: key);
+        }
+        catch (FactoryException error) when (error.Status is 401 or 403)
+        {
+            // A rejected service key is unrelated to the signed-in admin's session.
+            throw new FactoryException(503, "FSCM từ chối khóa kết nối lịch sản xuất. Kiểm tra cấu hình tích hợp.");
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            throw new FactoryException(502, "FSCM trả dữ liệu lịch sản xuất không hợp lệ.");
+        }
     }
     public Task<FscmWarehouse> WarehouseAsync(Guid id, string token, CancellationToken ct) =>
         Send<FscmWarehouse>(HttpMethod.Get, $"api/v1/warehouses/{id}", null, token, ct, "Không tìm thấy kho đích trong FSCM.");

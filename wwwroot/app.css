@@ -1593,16 +1593,25 @@ input[readonly] {
   .sidebar-menu .nav-submenu a { font-size: 11px; white-space: normal; }
   .nav-submenu { max-width: 174px; }
 }
-.schedule-browser { margin-top: 28px; padding-top: 20px; border-top: 1px solid #dce5e7; }
 .schedule-toolbar { flex-wrap: wrap; gap: 10px; }
-.schedule-month-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 0 0 16px; }
-.schedule-month-controls label { display: grid; gap: 5px; }
-.schedule-month-controls button { min-width: 42px; }
+.schedule-toolbar h2 { margin: 0; }
+.schedule-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 8px 0 20px; }
+.schedule-controls label { display: grid; gap: 5px; }
+.schedule-controls button { min-width: 42px; }
+.schedule-warning { padding: 12px; background: #fff8e8; color: #704211; border-left: 3px solid #b87514; overflow-wrap: anywhere; }
+.schedule-destinations { display: grid; gap: 6px; min-width: 180px; }
+.schedule-destinations div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.schedule-destinations small, .schedule-progress small { flex-basis: 100%; color: #486475; font-size: 12px; }
+.schedule-destinations div + div { border-top: 1px solid #dce5e7; padding-top: 8px; }
+.schedule-progress { display: grid; gap: 4px; min-width: 145px; }
+#schedule-rows strong { font-variant-numeric: tabular-nums; }
+.schedule-destinations strong { white-space: nowrap; }
+#schedule-rows .error { color: #982f27; }
 .schedule-calendar table { width: 100%; min-width: 620px; table-layout: fixed; }
 .schedule-calendar td { padding: 0; vertical-align: top; border: 1px solid #dce5e7; }
 .schedule-calendar th { text-align: center; }
 .schedule-day { min-height: 84px; padding: 5px; display: grid; align-content: start; gap: 4px; }
-.schedule-day-number { justify-self: start; min-width: 32px; min-height: 32px; padding: 2px 5px; }
+.schedule-day-number { justify-self: start; min-width: 26px; padding: 5px; border-radius: 5px; text-align: center; }
 .schedule-day-number[aria-current="date"] { background: #116b5c; border-color: #116b5c; color: #fff; }
 .schedule-entry {
   display: grid;
@@ -1617,3 +1626,30 @@ input[readonly] {
   overflow-wrap: anywhere;
 }
 .schedule-entry span { font-size: 11px; line-height: 1.35; }
+.schedule-entry:hover, .schedule-entry:focus-visible { border-color: #087d69; background: #d9f0e9; }
+.schedule-products code { white-space: nowrap; }
+.schedule-day-month { display: none; }
+@media (max-width: 700px) {
+  #schedule-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #schedule-totals .report-stat { padding: 10px; font-size: 12px; }
+  #schedule-totals strong { font-size: 17px; overflow-wrap: anywhere; }
+  .schedule-controls button { padding-inline: 8px; min-width: 36px; }
+  .schedule-calendar table, .schedule-products table { display: block; min-width: 0; }
+  .schedule-calendar tbody, .schedule-calendar tr, .schedule-calendar td, .schedule-products tbody { display: block; }
+  .schedule-calendar thead, .schedule-products thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .schedule-calendar td:not(:has(.schedule-entry)) { display: none; }
+  .schedule-calendar td { border: 0; }
+  .schedule-day { grid-template-columns: 55px 1fr; align-items: center; min-height: auto; padding: 4px 0; }
+  .schedule-day-month { display: inline; }
+  .schedule-entry { display: flex; align-items: center; justify-content: space-between; padding: 12px; }
+  .schedule-products code { white-space: normal; }
+  .schedule-products tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 14px 0; border-top: 1px solid #dce5e7; }
+  .schedule-products td { padding: 0; border: 0; overflow-wrap: anywhere; }
+  .schedule-products td:nth-child(2), .schedule-products td:nth-child(3), .schedule-products td:last-child { grid-column: 1 / -1; }
+  .schedule-products td:nth-child(3) { color: #58717c; }
+  .schedule-products td:nth-child(3)::before { content: "SP / thùng · "; }
+  .schedule-products td:nth-child(4) { grid-column: 1 / -1; }
+  .schedule-progress { grid-template-columns: 1fr 1fr; margin-block: 6px; }
+  .schedule-progress strong:last-child { grid-row: 1; grid-column: 2; }
+  .schedule-destinations { padding: 10px; background: #f4f7f8; }
+}

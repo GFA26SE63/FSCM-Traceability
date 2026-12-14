@@ -120,6 +120,7 @@ public sealed class FactoryLineSkuRule
 
 public sealed class FactoryProductionSchedule
 {
+    public bool IsMasterPlan { get; set; }
     public string Status { get; set; } = "Draft";
     public int Version { get; set; } = 1;
     public int PublishedVersion { get; set; }
@@ -150,4 +151,3 @@ public sealed class FactoryProductionSchedule
     public Guid UpdatedByUserId { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
-

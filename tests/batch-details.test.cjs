@@ -38,7 +38,7 @@ test('application shell uses the FSCM logo and exposes workflow navigation items
   assert.match(html, /<a class="brand" href="\/"[^>]*>/);
   assert.match(html, /<img class="brand-logo" src="\/fscm-logo\.png" alt="FSCM"/);
   assert.match(html, /<aside id="main-nav" class="sidebar"[^>]*>/);
-  assert.match(html, /id="nav-production-group"[\s\S]*?<summary><span class="nav-index">01<\/span><span>Sản xuất<\/span><\/summary>[\s\S]*?href="\/production">Sản xuất &amp; đóng hàng<\/a>[\s\S]*?href="\/production-schedules">Lập lịch sản xuất<\/a>[\s\S]*?<\/details>/);
+  assert.match(html, /id="nav-production-group"[\s\S]*?<summary><span class="nav-index">01<\/span><span>Sản xuất<\/span><\/summary>[\s\S]*?href="\/production">Sản xuất &amp; đóng hàng<\/a>[\s\S]*?href="\/production-schedules">Lịch sản xuất<\/a>[\s\S]*?<\/details>/);
   assert.match(html, /href="\/issuance"><span class="nav-index">02<\/span><span>Phát hành đến kho<\/span>/);
   assert.match(html, /href="\/traceability"><span class="nav-index">03<\/span><span>Truy xuất nguồn gốc<\/span>/);
   assert.match(html, /<nav class="breadcrumbs" aria-label="Điều hướng phân cấp">/);
@@ -351,38 +351,77 @@ test('each Master Data page opens its own submenu and only requests its own setu
   assert.equal(legacy.nodes['master-data'].hidden, true);
 });
 
-test('production calendar and list share the same monthly plans and open a saved plan for editing', async () => {
+test('published calendar opens daily quantities by SKU and warehouse without edits or catalog requests', async () => {
   const { nodes, run } = await setup('', '/production-schedules');
-  nodes['schedule-view-month'].value = '2026-12';
   nodes['schedule-date'].value = '2026-12-01';
-  run(`warehouses = [{id:'warehouse', code:'WH1', name:'Kho', isActive:true}];
-    globalThis.reads = [];
-    api = async (path, method, body) => {
-      reads.push({ path, method, body });
-      return path.includes('2026-12-01') ? [
-        {id:'week-1', period:'week', productId:'p1', startDate:'2026-11-30', sku:'SKU001', productName:'Sữa', cartonCount:40},
-        {id:'day-1', period:'day', productId:'p2', startDate:'2026-12-07', sku:'SKU002', productName:'Bánh', cartonCount:24, destinationWarehouseId:'warehouse', readyAtWarehouseDate:'2026-12-08'},
-      ] : [];
-    };`);
-  await run('loadProductionSchedules()');
+  run("globalThis.reads = []; globalThis.plan = " + JSON.stringify({
+    from: '2026-12-01', to: '2026-12-31', cartonCount: 40,
+    days: [{date: '2026-12-07', skuCount: 1, cartonCount: 40}],
+    products: [{sku:'SKU001', productName:'Sữa', cartonCount:40, unitsPerCarton:null, producedQuantity:10, dispatchedQuantity:8, receivedQuantity:6,
+      warehouses:[{warehouseId:'wh1', warehouseCode:'W1', warehouseName:'Kho Đông', cartonCount:15, receivedQuantity:6, plannedDispatchDate:'2026-12-07', readyAtWarehouseDate:'2026-12-08'},
+        {warehouseId:'wh2', warehouseCode:'W2', warehouseName:'Kho Tây', cartonCount:25}]}]
+  }));
+  run("api = async (path, method = 'GET') => { reads.push({ path, method }); " +
+    "if (path.includes('2027')) return { from:'2027-01-01',to:'2027-01-31',days:[],products:[],cartonCount:0 }; " +
+    "return path.includes('period=day') ? { ...plan,from:'2026-12-07',to:'2026-12-07' } : plan; }");
+  await run('loadCurrentPage()');
   const output = nodes['schedule-rows'];
   assert.match(output.textContent, /Thứ 2/);
-  assert.match(output.textContent, /SKU001Tuần · 40 thùng/);
-  await find(output, 'SKU001Tuần · 40 thùng').onclick();
-  assert.equal(nodes['schedule-date'].value, '2026-11-30');
-  assert.equal(nodes['schedule-period'].value, 'week');
-  assert.equal(nodes['schedule-count'].value, 40);
-  assert.match(nodes['schedule-total'].textContent, /40 thùng dự kiến/);
+  assert.match(nodes['schedule-totals'].textContent, /40 thùng.*Số SKU1.*Kho nhận2/);
+  assert.match(nodes['schedule-warning'].textContent, /đóng gói.*SKU001/);
   nodes['schedule-list-view'].onclick();
   assert.equal(nodes['schedule-list-view'].attributes['aria-pressed'], 'true');
-  assert.match(output.textContent, /30\/11\/2026SKU001 · Sữa/);
-  assert.match(output.textContent, /07\/12\/2026SKU002 · Bánh/);
-  await find(output, 'Sửa').onclick();
-  assert.equal(run('readScheduleDistributions().length'), 0);
+  assert.match(output.textContent, /SKU001Sữa.*40 thùng.*Kho Đông15 thùng.*Kho Tây25 thùng/);
+  assert.match(output.textContent, /Đã sản xuất 10 thùng.*Đã xuất 8 thùng.*Đã nhận 6 thùng.*Còn 30 thùng/);
+  assert.match(output.textContent, /Kho Đông15 thùngĐã nhận 6 thùng.*Sẵn sàng tại kho 08\/12\/2026/);
+  assert.doesNotMatch(output.textContent, /Sửa|Xóa|Phát hành|Hủy phát hành/);
+  nodes['schedule-calendar-view'].onclick();
   assert.equal(run('reads.length'), 1);
-  await nodes['schedule-next-month'].onclick();
-  assert.equal(run('reads[1].path'), '/api/production-schedules/calendar?month=2027-01-01');
-  assert.match(output.textContent, /Chưa có kế hoạch trong tháng này/);
+  await find(output, '40 thùng1 SKU').onclick();
+  assert.equal(nodes['schedule-date'].value, '2026-12-07');
+  assert.equal(nodes['schedule-period'].value, 'day');
+  assert.match(output.textContent, /SKU001Sữa.*Kho Đông15 thùng/);
+  assert.equal(run('reads[1].path'), '/api/production-schedules?period=day&date=2026-12-07');
+  await nodes['schedule-show-month'].onclick();
+  await nodes['schedule-next'].onclick();
+  assert.equal(run('reads[3].path'), '/api/production-schedules/calendar?month=2027-01-01');
+  assert.equal(run("reads.every(r => r.method === 'GET')"), true);
+  assert.match(output.textContent, /Không có sản lượng cần thực hiện theo lịch đã duyệt/);
+  assert.equal(nodes['schedule-warning'].hidden, true);
+  assert.equal(nodes['schedule-totals'].textContent, '');
+});
+
+test('year and week views group daily totals, and a failed refresh clears old quantities', async () => {
+  const { nodes, run } = await setup('', '/production-schedules');
+  nodes['schedule-date'].value = '2026-12-01';
+  nodes['schedule-period'].value = 'year';
+  run("api = async () => " + '(' + JSON.stringify({
+    from: '2026-01-01', to: '2026-12-31', cartonCount: 18,
+    days: [{date:'2026-12-02',skuCount:1,cartonCount:8}, {date:'2026-12-06',skuCount:1,cartonCount:10}],
+    products: [{sku:'SKU001',productName:'Sữa',cartonCount:18,unitsPerCarton:12,warehouses:[]}]
+  }) + ')');
+  await nodes['schedule-period'].onchange();
+  assert.match(nodes['schedule-rows'].textContent, /12\/202618 thùng/);
+  nodes['schedule-period'].value = 'week';
+  await nodes['schedule-period'].onchange();
+  assert.match(nodes['schedule-rows'].textContent, /02\/12\/20268 thùng.*06\/12\/202610 thùng/);
+  run("api = async () => { throw new Error('FSCM offline'); }");
+  await nodes['schedule-refresh'].onclick();
+  assert.match(nodes['schedule-rows'].textContent, /FSCM offline/);
+  assert.doesNotMatch(nodes['schedule-rows'].textContent, /thùng/);
+  assert.equal(nodes['schedule-totals'].textContent, '');
+});
+test('a slow response cannot replace the newly selected production period', async () => {
+  const { nodes, run } = await setup('', '/production-schedules');
+  nodes['schedule-date'].value = '2026-12-01';
+  run("api = async () => new Promise(resolve => { globalThis.finishPrevious = resolve; })");
+  const previous = run('loadProductionSchedules()');
+  nodes['schedule-date'].value = '2027-01-01';
+  run("api = async () => ({ from: '2027-01-01', to: '2027-01-31', days: [], products: [], cartonCount: 0 })");
+  await nodes['schedule-date'].onchange();
+  run("finishPrevious({ from: '2026-12-01', to: '2026-12-31', days: [], products: [], cartonCount: 0 })");
+  await previous;
+  assert.equal(nodes['schedule-range'].textContent, '01/01/2027 – 31/01/2027');
 });
 
 test('clicking the actual batch detail action opens a visible dialog and loads persisted mapping', async () => {
@@ -765,47 +804,6 @@ test('production requires a published SKU with a packaging spec and permission o
   app.run('renderRuleSkusTable();');
   assert.doesNotMatch(app.nodes['rule-skus-table'].textContent, /SKU001/);
   assert.match(app.nodes['rule-skus-table'].textContent, /SKU002/);
-});
-
-test('schedule editing restores warehouse dates and stable multiwarehouse distributions and saves a versioned draft', async () => {
-  const app = await setup('', '/production-schedules');
-  app.run(`warehouses = [{id:'w1',code:'WH1',name:'One',isActive:true},{id:'w2',code:'WH2',name:'Two',isActive:true}];
-    globalThis.plan = {id:'plan',period:'day',productId:'p',startDate:'2026-12-12',cartonCount:100,status:'Published',version:2,
-      distributions:[{id:'d1',destinationWarehouseId:'w1',quantity:60,plannedDispatchDate:'2026-12-12',readyAtWarehouseDate:'2026-12-13'},
-        {id:'d2',destinationWarehouseId:'w2',quantity:30,plannedDispatchDate:'2026-12-13',readyAtWarehouseDate:'2026-12-14'}]};
-    scheduleRows=[plan]; editSchedule(plan);`);
-  assert.match(app.nodes['schedule-total'].textContent, /10 thùng chưa phân phối/);
-  assert.equal(app.run('readScheduleDistributions()[1].destinationWarehouseId'), 'w2');
-  assert.equal(app.run('readScheduleDistributions()[1].readyAtWarehouseDate'), '2026-12-14');
-  assert.equal(app.run('readScheduleDistributions()[0].id'), 'd1');
-  app.nodes['schedule-add-distribution'].onclick();
-  assert.equal(app.run('readScheduleDistributions().length'), 3);
-  await find(app.nodes['schedule-distributions'], 'Bỏ dòng').onclick();
-  assert.equal(app.run('readScheduleDistributions()[0].id'), 'd2');
-  app.run('editSchedule(plan)');
-  app.run("globalThis.writes=[]; api=async(path,method,body)=>{ if(method==='POST') {writes.push({path,body}); return plan;} return [plan]; }");
-  await app.nodes['production-schedule-form'].onsubmit({preventDefault(){}});
-  assert.equal(app.run('writes[0].body.expectedVersion'), 2);
-  assert.equal(app.run('writes[0].body.distributions.length'), 2);
-  assert.equal(app.run('writes[0].body.distributions[0].quantity'), 60);
-  app.run("editSchedule({...plan, distributions:undefined, destinationWarehouseId:'w1', readyAtWarehouseDate:'2026-12-15'})");
-  assert.equal(app.run('readScheduleDistributions()[0].destinationWarehouseId'), 'w1');
-  assert.equal(app.run('readScheduleDistributions()[0].readyAtWarehouseDate'), '2026-12-15');
-});
-
-test('factory release and cancel actions send expected version and render physical per-warehouse actuals', async () => {
-  const app = await setup('', '/production-schedules');
-  app.run(`globalThis.plan={id:'plan',period:'day',startDate:'2026-12-12',sku:'SKU',productName:'Milk',cartonCount:100,status:'PendingChanges',version:4,publishedVersion:2,
-    producedQuantity:10,dispatchedQuantity:8,receivedQuantity:6,distributions:[],actualDistributions:[{id:'d',destinationWarehouseId:'w',quantity:54,plannedQuantity:60,receivedQuantity:6,readyAtWarehouseDate:'2026-12-13',status:'Published'}]};
-    warehouses=[{id:'w',code:'WH',name:'Kho'}]; scheduleRows=[plan]; scheduleView='list'; renderSchedules();
-    globalThis.writes=[]; api=async(path,method,body)=>{ if(method==='POST') writes.push({path,body}); return [plan]; };`);
-  assert.match(app.nodes['schedule-rows'].textContent, /PendingChanges/);
-  assert.match(app.nodes['schedule-rows'].textContent, /WH/);
-  await find(app.nodes['schedule-rows'], 'Phát hành').onclick();
-  assert.equal(app.run('writes[0].path'), '/api/production-schedules/plan/publish');
-  assert.equal(app.run('writes[0].body.expectedVersion'), 4);
-  await find(app.nodes['schedule-rows'], 'Hủy phát hành').onclick();
-  assert.equal(app.run('writes[1].path'), '/api/production-schedules/plan/cancel');
 });
 
 test('production form offers released plans for explicit early or delayed batch linkage', async () => {

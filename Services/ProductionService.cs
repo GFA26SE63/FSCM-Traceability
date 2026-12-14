@@ -253,6 +253,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             var sequence = (await source.Set<FactoryProductionBatch>().Where(x => x.FactoryCode == data.FactoryCode && x.ProductionDate == data.ProductionDate)
                 .MaxAsync(x => (int?)x.DailySequence, ct) ?? 0) + 1;
             if (sequence > 9999) throw FactoryException.Conflict("Đã hết dải 4 số cho ngày sản xuất này.");
+            if (offlineSyncedAt is null) await ApplyPublishedSchedulesAsync(ct);
             var scheduleId = await ResolveProductionScheduleAsync(data, ct);
             var batch = new FactoryProductionBatch { Id = Guid.NewGuid(), ProductionScheduleId = scheduleId, Code = BatchCode(data.FactoryCode, data.ProductionDate, data.ProductionLine, sequence),
                 FactoryCode = data.FactoryCode, ProductionLine = data.ProductionLine, DailySequence = sequence, ProductId = product.Id, Sku = product.Sku, ProductName = product.Name,

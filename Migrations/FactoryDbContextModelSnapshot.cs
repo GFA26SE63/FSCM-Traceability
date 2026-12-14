@@ -451,6 +451,9 @@ namespace Fscm.Traceability.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<bool>("IsMasterPlan")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Period")
                         .IsRequired()
                         .HasMaxLength(5)
