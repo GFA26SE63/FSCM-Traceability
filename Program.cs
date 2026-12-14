@@ -86,7 +86,7 @@ public sealed class Program
         {
             OnPrepareResponse = file =>
             {
-                if (file.File.Name is "app.js" or "transport.js" or "reports.js" or "index.html")
+                if (file.File.Name is "app.js" or "transport.js" or "reports.js" or "schedules.js" or "schedules.css" or "index.html")
                     file.Context.Response.Headers.CacheControl = "no-cache";
             }
         });

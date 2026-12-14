@@ -4,11 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
-    <link rel="stylesheet" href="/app.css?v=fscm-schedule-2" />
+    <link rel="stylesheet" href="/app.css?v=fscm-schedule-3" />
+    <link rel="stylesheet" href="/schedules.css?v=1" />
     <script src="/report-workbook.js" defer></script>
     <script src="/reports.js?v=factory-reports-4" defer></script>
     <script src="/transport.js?v=2" defer></script>
-    <script src="/app.js?v=fscm-schedule-2" defer></script>
+    <script src="/schedules.js?v=1" defer></script>
+    <script src="/app.js?v=fscm-schedule-3" defer></script>
   </head>
   <body>
     <header>
@@ -150,39 +152,69 @@
           </form>
         </section>
         <section id="production-schedules" class="panel workflow-section" hidden>
-          <div class="section-title schedule-toolbar">
+          <div class="px-head">
             <div>
-              <span class="eyebrow">KẾ HOẠCH ĐÃ DUYỆT TỪ FSCM</span>
-              <h1>Lịch sản xuất</h1>
+              <div class="px-title"><h1>Lịch sản xuất</h1><span class="px-lock">Chỉ xem</span></div>
+              <div class="px-meta">Nhà máy · Kế hoạch đã công bố từ FSCM</div>
             </div>
-            <span class="pill">Chỉ xem</span>
-          </div>
-          <div class="schedule-controls">
-            <label>Kỳ xem
-              <select id="schedule-period">
-                <option value="day">Ngày</option>
-                <option value="week">Tuần</option>
-                <option value="month" selected>Tháng</option>
-                <option value="year">Năm</option>
-              </select>
-            </label>
-            <label>Ngày thuộc kỳ<input id="schedule-date" type="date" min="0001-01-01" max="9999-12-31" required /></label>
-            <button type="button" id="schedule-prev" aria-label="Kỳ trước">‹</button>
-            <button type="button" id="schedule-next" aria-label="Kỳ sau">›</button>
-            <button type="button" id="schedule-current">Kỳ hiện tại</button>
             <button type="button" id="schedule-refresh">Tải lại</button>
           </div>
-          <div class="section-title schedule-toolbar">
-            <h2 id="schedule-range"></h2>
-            <div id="schedule-views" class="issuance-subtabs" role="group" aria-label="Kiểu xem kế hoạch">
-              <button type="button" class="subtab-btn active" id="schedule-calendar-view" aria-pressed="true">Lịch tháng</button>
-              <button type="button" class="subtab-btn" id="schedule-list-view" aria-pressed="false">Theo SKU và kho</button>
+          <div class="px-tools">
+            <div class="px-period">
+              <button type="button" id="schedule-prev" class="px-arrow" aria-label="Kỳ trước">‹</button>
+              <label class="px-pick">
+                <span id="schedule-range"></span><span aria-hidden="true">⌄</span>
+                <input id="schedule-date" type="date" min="0001-01-01" max="9999-12-31" aria-label="Chọn ngày trong kỳ" required />
+              </label>
+              <button type="button" id="schedule-next" class="px-arrow" aria-label="Kỳ sau">›</button>
+              <button type="button" id="schedule-current">Hôm nay</button>
             </div>
-            <button type="button" id="schedule-show-month" hidden>Xem lịch tháng</button>
+            <div class="px-modes" role="group" aria-label="Kỳ xem">
+              <button type="button" id="schedule-day" data-mode="day">Ngày</button>
+              <button type="button" id="schedule-week" data-mode="week">Tuần</button>
+              <button type="button" id="schedule-month" data-mode="month">Tháng</button>
+              <button type="button" id="schedule-year" data-mode="year">Năm</button>
+            </div>
           </div>
-          <div id="schedule-totals" class="report-totals" role="status"></div>
-          <p id="schedule-warning" class="schedule-warning" hidden></p>
+          <div id="schedule-totals" class="px-overview" role="status"></div>
+          <div id="schedule-caption" class="px-caption" hidden></div>
           <div id="schedule-rows" aria-live="polite"></div>
+          <dialog id="px-modal" aria-labelledby="px-warehouse-title" aria-describedby="px-desc">
+            <div class="px-window">
+              <div class="px-dh">
+                <h2 id="px-warehouse-title">Phân bổ theo kho</h2>
+                <button type="button" class="px-icon" id="px-close" aria-label="Đóng phân bổ theo kho">×</button>
+              </div>
+              <div id="px-desc">
+                <div class="px-summary-line"><b id="px-item"></b><span id="px-when"></span><strong id="px-allocation"></strong></div>
+                <div id="px-product"></div>
+                <div id="px-hint" hidden></div>
+              </div>
+              <div class="px-searchbox">
+                <input type="search" id="px-search" spellcheck="false" autocomplete="off" placeholder="Tìm mã kho hoặc tên kho" aria-label="Tìm mã kho hoặc tên kho" aria-controls="px-bins">
+                <button type="button" class="px-icon" id="px-erase" aria-label="Xóa tìm kiếm" hidden>×</button>
+              </div>
+              <div class="px-list">
+                <table class="px-ware" aria-label="Phân bổ của SKU theo kho">
+                  <thead><tr>
+                    <th scope="col" id="px-whhead"><button type="button" id="px-sort-name">Kho nhận <span id="px-order-name" aria-hidden="true"></span></button></th>
+                    <th scope="col" id="px-qtyhead"><button type="button" id="px-sort-qty">Số thùng <span id="px-order-qty" aria-hidden="true"></span></button></th>
+                  </tr></thead>
+                  <tbody id="px-bins"></tbody>
+                </table>
+                <div id="px-none" hidden>Không tìm thấy kho phù hợp.<button type="button" class="cursor-interaction" id="px-reset-search">Xóa tìm kiếm</button></div>
+              </div>
+              <div class="px-navigation">
+                <span id="px-results" role="status" aria-live="polite"></span>
+                <div id="px-pages" role="group" aria-label="Trang phân bổ kho">
+                  <button type="button" class="px-arrow" id="px-prev" aria-label="Trang kho trước">‹</button>
+                  <span id="px-pos"></span>
+                  <button type="button" class="px-arrow" id="px-next" aria-label="Trang kho tiếp theo">›</button>
+                </div>
+              </div>
+              <div id="px-deeper" hidden><button type="button" id="px-drill"></button></div>
+            </div>
+          </dialog>
         </section>
         <section id="issuance" class="panel workflow-section">
           <div class="section-title">

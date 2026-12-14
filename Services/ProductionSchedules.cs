@@ -14,16 +14,18 @@ public sealed partial class ProductionService
         _ => throw FactoryException.Validation("Chọn kỳ sản xuất theo ngày, tuần, tháng hoặc năm.")
     };
 
+    private static DateOnly PeriodEnd(string period, DateOnly from) => period switch
+    {
+        "week" => from.AddDays(Math.Min(6, DateOnly.MaxValue.DayNumber - from.DayNumber)),
+        "month" => new DateOnly(from.Year, from.Month, DateTime.DaysInMonth(from.Year, from.Month)),
+        "year" => new DateOnly(from.Year, 12, 31),
+        _ => from
+    };
+
     public Task<ProductionSchedule> SchedulesAsync(string period, DateOnly date, CancellationToken ct) => AtomicResult(async () =>
     {
         var from = PeriodStart(period, date);
-        var to = period switch
-        {
-            "week" => from.AddDays(Math.Min(6, DateOnly.MaxValue.DayNumber - from.DayNumber)),
-            "month" => new DateOnly(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month)),
-            "year" => new DateOnly(date.Year, 12, 31),
-            _ => from
-        };
+        var to = PeriodEnd(period, from);
         var feed = await ApplyPublishedSchedulesAsync(ct);
         var lines = feed.Lines.Where(x => x.Date >= from && x.Date <= to).ToArray();
         if (lines.Length == 0) return new ProductionSchedule(from, to, 0, [], []);
@@ -53,10 +55,30 @@ public sealed partial class ProductionService
             }).OrderBy(w => w.WarehouseCode).ToArray();
             return new ScheduledProduct(group.Key, product.Sku, product.ProductName, packaging.GetValueOrDefault(group.Key),
                 group.Sum(x => (long)x.CartonCount), actual.Sum(x => (long)x.ProducedQuantity),
-                actual.Sum(x => (long)x.DispatchedQuantity), actual.Sum(x => (long)x.ReceivedQuantity), destinations);
+                actual.Sum(x => (long)x.DispatchedQuantity), actual.Sum(x => (long)x.ReceivedQuantity), destinations)
+            {
+                Buckets = ScheduleBuckets(group, period, from, to)
+            };
         }).OrderBy(p => p.Sku).ToArray();
         return new ProductionSchedule(from, to, days.Sum(x => x.CartonCount), days, products);
     }, ct);
+
+    // The published lines are already scoped to one SKU and the selected period.
+    // A week crossing a month boundary contributes only its in-month days.
+    private static ScheduleBucket[] ScheduleBuckets(IEnumerable<PublishedScheduleLine> lines, string period,
+        DateOnly from, DateOnly to)
+    {
+        if (period == "day") return [];
+        var unit = period switch { "year" => "month", "month" => "week", _ => "day" };
+        return lines.GroupBy(x => PeriodStart(unit, x.Date)).OrderBy(g => g.Key).Select(group =>
+        {
+            var start = group.Key < from ? from : group.Key;
+            var end = PeriodEnd(unit, group.Key);
+            var destinations = group.GroupBy(x => x.WarehouseId).OrderBy(w => w.First().WarehouseCode)
+                .Select(w => new ScheduleBucketDestination(w.Key, w.Sum(x => (long)x.CartonCount))).ToArray();
+            return new ScheduleBucket(start, end > to ? to : end, destinations.Sum(x => x.CartonCount), destinations);
+        }).ToArray();
+    }
 
     public Task<FactoryProductionSchedule[]> AvailableSchedulesAsync(Guid productId, CancellationToken ct) => AtomicResult(async () =>
     {
