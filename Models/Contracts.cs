@@ -86,8 +86,13 @@ public sealed record PublishedScheduleLine(DateOnly Date, Guid ProductId, string
     DateOnly PlannedDispatchDate, DateOnly ReadyAtWarehouseDate);
 public sealed record ScheduledDestination(Guid WarehouseId, string WarehouseCode, string WarehouseName, long CartonCount,
     long ReceivedQuantity, DateOnly? PlannedDispatchDate, DateOnly? ReadyAtWarehouseDate);
+public sealed record ScheduleBucketDestination(Guid WarehouseId, long CartonCount);
+public sealed record ScheduleBucket(DateOnly From, DateOnly To, long CartonCount, ScheduleBucketDestination[] Destinations);
 public sealed record ScheduledProduct(Guid ProductId, string Sku, string ProductName, int? UnitsPerCarton,
-    long CartonCount, long ProducedQuantity, long DispatchedQuantity, long ReceivedQuantity, ScheduledDestination[] Warehouses);
+    long CartonCount, long ProducedQuantity, long DispatchedQuantity, long ReceivedQuantity, ScheduledDestination[] Warehouses)
+{
+    public ScheduleBucket[] Buckets { get; init; } = [];
+}
 public sealed record ScheduledDay(DateOnly Date, int SkuCount, long CartonCount);
 public sealed record ProductionSchedule(DateOnly From, DateOnly To, long CartonCount, ScheduledDay[] Days, ScheduledProduct[] Products);
 public sealed record ProductionDistribution(Guid Id, Guid DestinationWarehouseId, int Quantity, DateOnly PlannedDispatchDate, DateOnly ReadyAtWarehouseDate, string Status = "Published");

@@ -80,10 +80,23 @@ public sealed class ProductionScheduleCalendarTests
             Assert.Equal(30, month.CartonCount);
             Assert.Equal(1, Assert.Single(month.Days).SkuCount);
             Assert.Null(Assert.Single(month.Products).UnitsPerCarton);
+            var february = Assert.Single(Assert.Single(month.Products).Buckets);
+            Assert.Equal((day.AddDays(-1), day, 30L), (february.From, february.To, february.CartonCount));
+            Assert.Equal(2, february.Destinations.Length);
+            Assert.Empty(Assert.Single((await service.SchedulesAsync("day", day, default)).Products).Buckets);
             var week = await service.SchedulesAsync("week", day, default);
             Assert.Equal(DayOfWeek.Monday, week.From.DayOfWeek);
             Assert.Equal(33, week.CartonCount);
-            Assert.Equal(37, (await service.SchedulesAsync("year", day, default)).CartonCount);
+            var daily = Assert.Single(week.Products).Buckets;
+            Assert.Equal(2, daily.Length);
+            Assert.Equal((day, day, 30L), (daily[0].From, daily[0].To, daily[0].CartonCount));
+            Assert.Equal((day.AddDays(1), day.AddDays(1), 3L), (daily[1].From, daily[1].To, daily[1].CartonCount));
+            var year = await service.SchedulesAsync("year", day, default);
+            Assert.Equal(37, year.CartonCount);
+            var monthly = Assert.Single(year.Products).Buckets;
+            Assert.Equal(2, monthly.Length);
+            Assert.Equal((new DateOnly(2028, 2, 1), day, 30L), (monthly[0].From, monthly[0].To, monthly[0].CartonCount));
+            Assert.Equal((day.AddDays(1), new DateOnly(2028, 3, 31), 7L), (monthly[1].From, monthly[1].To, monthly[1].CartonCount));
             var rows = await service.DeliverySupplyAsync(day, default);
             Assert.Equal(137, rows.Sum(x => x.Quantity));
             Assert.Equal(100, rows.Single(x => x.Id == unrelated.Id).Quantity);
@@ -91,6 +104,35 @@ public sealed class ProductionScheduleCalendarTests
             Assert.Equal(30, rows.Where(x => x.PlanId == existing.Id).Sum(x => x.Quantity));
             Assert.Equal(0, rows.Single(x => x.Id == existing.Id).Quantity);
             Assert.Equal(rows.Length, rows.Select(x => x.Id).Distinct().Count());
+
+            // March 1 is Wednesday. Sum repeated destinations through Sunday and
+            // keep Monday in a separate bucket, even when the feed is out of order.
+            var first = new DateOnly(2028, 3, 1);
+            var sunday = first.AddDays(4);
+            var sundayPlan = Guid.NewGuid();
+            stub.Publish(stub.Line(sunday.AddDays(1), Guid.NewGuid(), stub.WarehouseA, 13),
+                stub.Line(sunday, sundayPlan, stub.WarehouseB, 7),
+                stub.Line(first, Guid.NewGuid(), stub.WarehouseA, 3),
+                stub.Line(sunday, sundayPlan, stub.WarehouseA, 2),
+                stub.Line(first, Guid.NewGuid(), stub.WarehouseA, 8) with { ProductId = Guid.NewGuid(), Sku = "SKU002" });
+            var march = await service.SchedulesAsync("month", sunday, default);
+            Assert.Equal(33, march.CartonCount);
+            var original = Assert.Single(march.Products, p => p.ProductId == stub.Product.Id);
+            Assert.Equal(2, original.Buckets.Length);
+            var firstWeek = original.Buckets[0];
+            Assert.Equal((first, sunday, 12L), (firstWeek.From, firstWeek.To, firstWeek.CartonCount));
+            Assert.Equal(5, Assert.Single(firstWeek.Destinations, w => w.WarehouseId == stub.WarehouseA).CartonCount);
+            Assert.Equal(7, Assert.Single(firstWeek.Destinations, w => w.WarehouseId == stub.WarehouseB).CartonCount);
+            var secondWeek = original.Buckets[1];
+            Assert.Equal((sunday.AddDays(1), sunday.AddDays(7), 13L), (secondWeek.From, secondWeek.To, secondWeek.CartonCount));
+            foreach (var product in march.Products)
+            {
+                Assert.Equal(product.CartonCount, product.Buckets.Sum(b => b.CartonCount));
+                Assert.All(product.Buckets, b => Assert.Equal(b.CartonCount, b.Destinations.Sum(w => w.CartonCount)));
+                foreach (var warehouse in product.Warehouses)
+                    Assert.Equal(warehouse.CartonCount, product.Buckets.SelectMany(b => b.Destinations)
+                        .Where(w => w.WarehouseId == warehouse.WarehouseId).Sum(w => w.CartonCount));
+            }
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }
