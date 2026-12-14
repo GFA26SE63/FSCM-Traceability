@@ -351,6 +351,31 @@ test('each Master Data page opens its own submenu and only requests its own setu
   assert.equal(legacy.nodes['master-data'].hidden, true);
 });
 
+test('each schedule SKU starts collapsed with its own total and warehouse breakdown', async () => {
+  const { run } = await setup('', '/production-schedules');
+  const products = [
+    { sku: 'SKU001', productName: 'Sữa dâu', cartonCount: 20, producedQuantity: 21, unitsPerCarton: 12,
+      warehouses: [{ warehouseCode: 'WH-A', warehouseName: 'Kho A', cartonCount: 9 },
+        { warehouseCode: 'WH-B', warehouseName: 'Kho B', cartonCount: 11 }] },
+    { sku: 'SKU002', productName: 'Sữa cam', cartonCount: 16,
+      warehouses: [{ warehouseCode: 'WH-C', warehouseName: 'Kho C', cartonCount: 16 }] }
+  ];
+  const [header, first, second] = run('scheduleList(' + JSON.stringify(products) + ')').children;
+  assert.match(header.textContent, /SKU.*Sản phẩm.*Tổng kế hoạch/);
+  for (const row of [first, second]) {
+    assert.equal(row.tagName, 'details');
+    assert.equal(row.open, false);
+    assert.equal(row.children[0].tagName, 'summary');
+    assert.doesNotMatch(row.children[0].textContent, /WH-|Đã nhận|Đã xuất|SP\/thùng/);
+  }
+  assert.equal(first.children[0].textContent, 'SKU001Sữa dâu20 thùng');
+  assert.equal(second.children[0].textContent, 'SKU002Sữa cam16 thùng');
+  assert.match(first.textContent, /12 SP\/thùng.*Vượt 1 thùng.*Kho A9 thùng.*Kho B11 thùng/);
+  assert.doesNotMatch(first.textContent, /Kho C|Ngày xuất|Sẵn sàng tại kho/);
+  assert.match(second.textContent, /Chưa cấu hình đóng gói.*Còn 16 thùng.*Kho C16 thùng/);
+  assert.doesNotMatch(second.textContent, /Kho A|Kho B/);
+});
+
 test('published calendar opens daily quantities by SKU and warehouse without edits or catalog requests', async () => {
   const { nodes, run } = await setup('', '/production-schedules');
   nodes['schedule-date'].value = '2026-12-01';
@@ -373,14 +398,20 @@ test('published calendar opens daily quantities by SKU and warehouse without edi
   assert.equal(nodes['schedule-list-view'].attributes['aria-pressed'], 'true');
   assert.match(output.textContent, /SKU001Sữa.*40 thùng.*Kho Đông15 thùng.*Kho Tây25 thùng/);
   assert.match(output.textContent, /Đã sản xuất 10 thùng.*Đã xuất 8 thùng.*Đã nhận 6 thùng.*Còn 30 thùng/);
-  assert.match(output.textContent, /Kho Đông15 thùngĐã nhận 6 thùng.*Sẵn sàng tại kho 08\/12\/2026/);
+  const sku = output.children[0].querySelector('details');
+  assert.equal(sku.open, false);
+  assert.equal(sku.querySelector('summary').textContent, 'SKU001Sữa40 thùng');
+  assert.match(sku.textContent, /Ngày xuất.*Sẵn sàng tại kho.*Kho Đông15 thùng6 thùng07\/12\/202608\/12\/2026/);
   assert.doesNotMatch(output.textContent, /Sửa|Xóa|Phát hành|Hủy phát hành/);
   nodes['schedule-calendar-view'].onclick();
   assert.equal(run('reads.length'), 1);
   await find(output, '40 thùng1 SKU').onclick();
   assert.equal(nodes['schedule-date'].value, '2026-12-07');
   assert.equal(nodes['schedule-period'].value, 'day');
-  assert.match(output.textContent, /SKU001Sữa.*Kho Đông15 thùng/);
+  const daily = output.children[0].querySelector('details');
+  assert.equal(daily.open, false);
+  assert.equal(daily.querySelector('summary').textContent, 'SKU001Sữa40 thùng');
+  assert.match(daily.textContent, /Kho Đông15 thùng/);
   assert.equal(run('reads[1].path'), '/api/production-schedules?period=day&date=2026-12-07');
   await nodes['schedule-show-month'].onclick();
   await nodes['schedule-next'].onclick();
