@@ -80,11 +80,16 @@ public sealed record ReadyPalletView(
 public sealed record CartonDispatchLine(Guid BatchId, int CartonCount);
 public sealed record ReadyCartonBatch(Guid BatchId, string BatchCode, string Sku, string ProductName,
     DateOnly ProductionDate, DateOnly ExpirationDate, int CartonCount);
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SaveProductionSchedule(string Period, DateOnly Date, Guid ProductId, int CartonCount,
-    Guid? DestinationWarehouseId = null, DateOnly? ReadyAtWarehouseDate = null,
-    ProductionDistribution[]? Distributions = null, int? ExpectedVersion = null);
-public sealed record ScheduleVersionRequest(int ExpectedVersion);
+public sealed record PublishedSchedule(DateOnly[] Months, PublishedScheduleLine[] Lines);
+public sealed record PublishedScheduleLine(DateOnly Date, Guid ProductId, string Sku, string ProductName,
+    Guid WarehouseId, string WarehouseCode, string WarehouseName, int CartonCount, Guid ScheduleId, Guid DistributionId,
+    DateOnly PlannedDispatchDate, DateOnly ReadyAtWarehouseDate);
+public sealed record ScheduledDestination(Guid WarehouseId, string WarehouseCode, string WarehouseName, long CartonCount,
+    long ReceivedQuantity, DateOnly? PlannedDispatchDate, DateOnly? ReadyAtWarehouseDate);
+public sealed record ScheduledProduct(Guid ProductId, string Sku, string ProductName, int? UnitsPerCarton,
+    long CartonCount, long ProducedQuantity, long DispatchedQuantity, long ReceivedQuantity, ScheduledDestination[] Warehouses);
+public sealed record ScheduledDay(DateOnly Date, int SkuCount, long CartonCount);
+public sealed record ProductionSchedule(DateOnly From, DateOnly To, long CartonCount, ScheduledDay[] Days, ScheduledProduct[] Products);
 public sealed record ProductionDistribution(Guid Id, Guid DestinationWarehouseId, int Quantity, DateOnly PlannedDispatchDate, DateOnly ReadyAtWarehouseDate, string Status = "Published");
 public sealed record ProductionSupply(Guid Id, Guid ProductId, Guid DestinationWarehouseId, int Quantity, DateOnly ReadyAtWarehouseDate, Guid PlanId, int Version, string Status, int PlannedQuantity, int ReceivedQuantity);
 

@@ -13,10 +13,12 @@ test('production inputs expose only carton quantity and units per carton for one
   assert.match(html, /id="units-per-carton"[^>]*readonly/);
 });
 
-test('dated production schedules plan cartons directly through a factory API', () => {
+test('factory schedules are read only and preserve historic records', () => {
   assert.match(read('Models/FactoryEntities.cs'), /class FactoryProductionSchedule/);
-  assert.match(read('Program.cs'), /MapPost\("\/production-schedules"/);
-  assert.match(read('wwwroot/index.html'), /id="production-schedule-form"/);
+  assert.match(read('Program.cs'), /admin\.MapGet\("\/production-schedules"/);
+  assert.doesNotMatch(read('Program.cs'), /Map(?:Post|Put|Delete|Patch)\("\/production-schedules/);
+  assert.doesNotMatch(read('wwwroot/index.html'), /id="production-schedule-form"|Lưu lịch sản xuất/);
+  assert.doesNotMatch(read('Services/ProductionSchedules.cs'), /SaveScheduleAsync|CancelScheduleAsync|PublishScheduleAsync/);
 });
 
 test('a factory dispatch can issue a positive count of cartons per batch', () => {

@@ -140,15 +140,7 @@ public sealed class Program
         admin.MapGet("/production-schedules/available", (Guid productId, ProductionService service, CancellationToken ct) =>
             service.AvailableSchedulesAsync(productId, ct));
         admin.MapGet("/production-schedules/calendar", (DateOnly month, ProductionService service, CancellationToken ct) =>
-            service.ScheduleCalendarAsync(month, ct));
-        admin.MapPost("/production-schedules", async (SaveProductionSchedule request, HttpContext c, ProductionService service, CancellationToken ct) =>
-            await service.SaveScheduleAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
-        admin.MapPost("/production-schedules/{id:guid}/publish", async (Guid id, ScheduleVersionRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
-            await service.PublishScheduleAsync(id, request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
-        admin.MapPost("/production-schedules/{id:guid}/cancel", async (Guid id, ScheduleVersionRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
-            await service.CancelScheduleAsync(id, request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ct));
-        admin.MapDelete("/production-schedules/{id:guid}", async (Guid id, int expectedVersion, HttpContext c, ProductionService service, CancellationToken ct) =>
-            { await service.CancelScheduleAsync(id, new(expectedVersion), Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ct); return Results.NoContent(); });
+            service.SchedulesAsync("month", month, ct));
         admin.MapGet("/batches", (ProductionService service, CancellationToken ct) => service.ListAsync(ct)).WithMetadata(offline);
         admin.MapGet("/batches/{id:guid}", (Guid id, ProductionService service, CancellationToken ct) => service.DetailAsync(id, ct)).WithMetadata(offline);
         admin.MapGet("/batches/{id:guid}/mapping", (Guid id, ProductionService service, CancellationToken ct,

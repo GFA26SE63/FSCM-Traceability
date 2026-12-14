@@ -54,12 +54,6 @@ public sealed class VariableLotQuantityTests
             Assert.Equal(30, await db.Set<FactoryCarton>().CountAsync());
             Assert.Equal(420, await db.Set<FactoryProductUnit>().CountAsync());
             Assert.Equal(12, (await db.Set<FactoryProductionBatch>().SingleAsync(x => x.Id == id)).UnitsPerCarton);
-            await service.SaveScheduleAsync(new("day", today, gateway.Product.Id, 605), actor, "test", ct);
-            db.ChangeTracker.Clear();
-            Assert.Equal(605, Assert.Single(await service.SchedulesAsync("day", today, ct)).CartonCount);
-            await service.SaveScheduleAsync(new("day", today, gateway.Product.Id, 25), actor, "test", ct);
-            db.ChangeTracker.Clear();
-            Assert.Equal(25, Assert.Single(await service.SchedulesAsync("day", today, ct)).CartonCount);
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }
@@ -110,6 +104,7 @@ public class ProductionGateway : DispatchProxy
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
     {
         nameof(IFscmGateway.ProductAsync) => Task.FromResult(Product),
+        nameof(IFscmGateway.ActiveProductionSchedulesAsync) => Task.FromResult(new PublishedSchedule([], [])),
         _ => throw new InvalidOperationException("Unexpected FSCM call: " + method?.Name)
     };
 }
