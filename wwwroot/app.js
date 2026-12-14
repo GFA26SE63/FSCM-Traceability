@@ -1027,31 +1027,48 @@ const todayInVietnam = () => new Date().toLocaleDateString('sv-SE', { timeZone: 
 const scheduleUtcDate = value => new Date(value + 'T00:00:00Z');
 const formatCartons = count => count.toLocaleString('vi-VN') + ' thùng';
 
+function scheduleDestinations(product) {
+  const dated = product.warehouses.some(w => w.plannedDispatchDate || w.readyAtWarehouseDate);
+  const headers = ['Kho nhận', 'Phân bổ', 'Đã nhận'];
+  if (dated) headers.push('Ngày xuất', 'Sẵn sàng tại kho');
+  const rows = product.warehouses.map(warehouse => {
+    const cells = [warehouse.warehouseCode + ' · ' + warehouse.warehouseName,
+      el('strong', formatCartons(warehouse.cartonCount)), formatCartons(warehouse.receivedQuantity ?? 0)];
+    if (dated) cells.push(date(warehouse.plannedDispatchDate), date(warehouse.readyAtWarehouseDate));
+    return cells;
+  });
+  const destinations = table(headers, rows);
+  destinations.classList.add('schedule-destinations');
+  const grid = destinations.querySelector('table');
+  grid.setAttribute('aria-label', 'Phân bổ theo kho của ' + product.sku);
+  for (const row of grid.querySelector('tbody').children) {
+    headers.forEach((label, index) => row.children[index].setAttribute('data-label', label));
+  }
+  return destinations;
+}
+
 function scheduleList(products) {
-  const rows = products.map(product => {
-    const destinations = el('div', null, 'schedule-destinations');
-    for (const warehouse of product.warehouses) {
-      const item = el('div');
-      item.append(el('span', warehouse.warehouseCode + ' · ' + warehouse.warehouseName),
-        el('strong', formatCartons(warehouse.cartonCount)));
-      const dispatch = warehouse.plannedDispatchDate ? ' · Xuất ' + date(warehouse.plannedDispatchDate)
-        + ' · Sẵn sàng tại kho ' + date(warehouse.readyAtWarehouseDate) : '';
-      item.append(el('small', 'Đã nhận ' + formatCartons(warehouse.receivedQuantity ?? 0) + dispatch));
-      destinations.append(item);
-    }
+  const list = el('div', null, 'schedule-products');
+  const header = el('div', null, 'schedule-columns');
+  header.setAttribute('aria-hidden', 'true');
+  header.append(el('span', 'SKU'), el('span', 'Sản phẩm'), el('span', 'Tổng kế hoạch'));
+  list.append(header);
+  for (const product of products) {
+    const row = el('details');
+    const summary = el('summary');
+    summary.append(code(product.sku), el('span', product.productName), el('strong', formatCartons(product.cartonCount)));
     const progress = el('div', null, 'schedule-progress');
     const produced = product.producedQuantity ?? 0;
-    progress.append(el('strong', formatCartons(product.cartonCount)),
-      el('small', 'Đã sản xuất ' + formatCartons(produced)),
-      el('small', 'Đã xuất ' + formatCartons(product.dispatchedQuantity ?? 0)),
-      el('small', 'Đã nhận ' + formatCartons(product.receivedQuantity ?? 0)),
+    progress.append(el('span', product.unitsPerCarton ? product.unitsPerCarton + ' SP/thùng' : 'Chưa cấu hình đóng gói'),
+      el('span', 'Đã sản xuất ' + formatCartons(produced)),
+      el('span', 'Đã xuất ' + formatCartons(product.dispatchedQuantity ?? 0)),
+      el('span', 'Đã nhận ' + formatCartons(product.receivedQuantity ?? 0)),
       el('strong', produced > product.cartonCount
         ? 'Vượt ' + formatCartons(produced - product.cartonCount)
         : 'Còn ' + formatCartons(product.cartonCount - produced)));
-    return [code(product.sku), product.productName, product.unitsPerCarton ?? 'Chưa cấu hình', progress, destinations];
-  });
-  const list = table(['SKU', 'Sản phẩm', 'SP / thùng', 'Kế hoạch và thực tế', 'Phân bổ theo kho'], rows);
-  list.classList.add('schedule-products');
+    row.append(summary, progress, scheduleDestinations(product));
+    list.append(row);
+  }
   return list;
 }
 
