@@ -110,3 +110,17 @@ https://<app-domain>/
 
 Then log in with an FSCM Admin account and confirm products and warehouses load
 from the configured FSCM API.
+
+## DEV retry when hosted minutes are unavailable
+
+After the normal Azure build has failed, run Traceability CI on develop with
+the current full develop commit in alternate_dev_source_sha. The validation
+job for the push must already have passed. The workflow checks GitHub and
+Azure branch tips, the failed build and the pipeline definition. It runs the
+same Azure pipeline on a temporary Ubuntu agent and removes its own queue
+and pool on exit. The agent needs the existing Azure DevOps service account
+to have build queue and agent pool management permissions.
+
+Check the workflow artifact for both migration and deployment task results
+and the cleaned flag. Verify the deployed calendar against FSCM before
+retrying any failure after migration. Other branches keep the hosted pool.

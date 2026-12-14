@@ -5,18 +5,27 @@ trigger:
       - main
 pr: none
 
+parameters:
+  - name: devAgentPool
+    type: string
+    default: ''
+
 variables:
   vmImage: ubuntu-24.04
   azureServiceConnection: sc-fscm-dev
   azureResourceGroup: rg-fmcg-dev
   packagePath: $(Build.ArtifactStagingDirectory)/fscm-traceability.zip
 
+pool:
+  vmImage: $(vmImage)
+
 stages:
   - stage: Build
     jobs:
       - job: Package
-        pool:
-          vmImage: $(vmImage)
+        ${{ if and(eq(variables['Build.SourceBranch'], 'refs/heads/develop'), startsWith(parameters.devAgentPool, 'fscm-dev-')) }}:
+          pool:
+            name: ${{ parameters.devAgentPool }}
         steps:
           - checkout: self
           - task: UseDotNet@2
@@ -45,8 +54,9 @@ stages:
     jobs:
       - deployment: AppServiceTest
         environment: traceability-test
-        pool:
-          vmImage: $(vmImage)
+        ${{ if and(eq(variables['Build.SourceBranch'], 'refs/heads/develop'), startsWith(parameters.devAgentPool, 'fscm-dev-')) }}:
+          pool:
+            name: ${{ parameters.devAgentPool }}
         strategy:
           runOnce:
             deploy:
