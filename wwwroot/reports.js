@@ -16,6 +16,12 @@ function initializeFactoryReports() {
   $('report-tab-dispatches').onclick = () => switchFactoryReport('dispatches');
   $('report-tab-production').onclick = () => switchFactoryReport('production');
   $('report-filters').onsubmit = event => { event.preventDefault(); loadFactoryReport(); };
+  $('report-filters').oninput = $('report-filters').onchange = () => {
+    ++factoryReportRequest;
+    clearFactoryReport();
+    $('report-status').className = '';
+    $('report-status').textContent = 'Bộ lọc đã thay đổi. Nhấn Xem báo cáo để cập nhật.';
+  };
   $('report-export').onclick = exportFactoryReport;
   $('report-chart-sku').onchange = drawProductionTrend;
   if (typeof ResizeObserver !== 'undefined') {
@@ -39,6 +45,14 @@ function switchFactoryReport(kind) {
   return loadFactoryReport();
 }
 
+function clearFactoryReport() {
+  productionTrend = null;
+  reportExport = null;
+  $('report-export').disabled = true;
+  $('report-totals').replaceChildren();
+  for (const id of ['report-trend', 'report-line-summary', 'report-detail']) $(id).hidden = true;
+}
+
 async function loadFactoryReport() {
   const request = ++factoryReportRequest;
   const kind = factoryReport;
@@ -46,11 +60,7 @@ async function loadFactoryReport() {
   const to = $('report-to').value;
   const feedback = $('report-status');
   const production = kind === 'production';
-  productionTrend = null;
-  reportExport = null;
-  $('report-export').disabled = true;
-  $('report-totals').replaceChildren();
-  for (const id of ['report-trend', 'report-line-summary', 'report-detail']) $(id).hidden = true;
+  clearFactoryReport();
   feedback.className = '';
   if (!from || !to || from > to || (Date.parse(to) - Date.parse(from)) / dayMilliseconds >= 366) {
     feedback.className = 'error';
@@ -71,6 +81,7 @@ async function loadFactoryReport() {
     ]);
     if (request !== factoryReportRequest) return;
     const names = production ? null : dispatchWarehouseNames(data.warehouses, catalog);
+    if (!production && filter && !names.has(filter)) names.set(filter, filterLabel);
     const sheets = production ? renderProductionReport(data, from, to) : renderDispatchReport(data, names, filter);
     const rows = production ? data : data.rows;
     const hasRows = rows.length > 0;

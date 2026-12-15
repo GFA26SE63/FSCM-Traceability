@@ -4,13 +4,13 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
-    <link rel="stylesheet" href="/app.css?v=fscm-schedule-3" />
+    <link rel="stylesheet" href="/app.css?v=factory-ui-1215" />
     <link rel="stylesheet" href="/schedules.css?v=1" />
     <script src="/report-workbook.js" defer></script>
-    <script src="/reports.js?v=factory-reports-4" defer></script>
+    <script src="/reports.js?v=factory-reports-5" defer></script>
     <script src="/transport.js?v=2" defer></script>
     <script src="/schedules.js?v=1" defer></script>
-    <script src="/app.js?v=fscm-schedule-3" defer></script>
+    <script src="/app.js?v=factory-ui-1215" defer></script>
   </head>
   <body>
     <header>
@@ -76,6 +76,7 @@
         </form>
       </section>
       <div id="workspace" hidden>
+        <div id="standards-status" role="status" hidden></div>
         <div class="page-header">
           <nav class="breadcrumbs" aria-label="Điều hướng phân cấp">
             <a href="/">Trang chủ</a>
@@ -341,7 +342,7 @@
               <h2 id="dispatch-title">Chi tiết phiếu xuất</h2>
             </div>
             <div class="row-actions">
-              <a id="dispatch-print-btn" class="button primary" target="_blank" rel="noopener">In Phiếu Xuất (A4)</a>
+              <a id="dispatch-print-btn" hidden class="button primary" target="_blank" rel="noopener">In Phiếu Xuất (A4)</a>
               <button type="button" id="close-dispatch">Đóng</button>
             </div>
           </div>
@@ -380,7 +381,7 @@
                 autocomplete="off" /></label
             ><button>Tra cứu</button>
           </form>
-          <div id="trace-result"></div>
+          <div id="trace-result" aria-live="polite"></div>
         </section>
         <section id="master-sync" class="panel workflow-section" hidden>
           <div class="section-title"><h1>Đồng bộ dữ liệu</h1></div>
@@ -452,8 +453,9 @@
                 </button>
               </div>
               <label>Sản phẩm / thùng<input id="spec-units" type="number" min="1" max="1000" step="1" value="12" required /></label>
-              <button class="primary">Lưu quy chuẩn SKU</button>
+              <button id="save-packaging" class="primary" disabled>Lưu quy chuẩn SKU</button>
             </form>
+            <div id="packaging-notice" role="status"></div>
             <div id="packaging-specs-table" class="table-wrap"></div>
           </div>
         </section>
@@ -516,7 +518,7 @@
             <button type="button" id="close-sku-picker">Đóng</button>
           </div>
           <div class="line-dialog-toolbar">
-            <input id="sku-picker-search" placeholder="Tìm nhanh theo mã SKU hoặc tên sản phẩm..." autocomplete="off" />
+            <input id="sku-picker-search" type="search" aria-label="Tìm theo mã SKU hoặc tên sản phẩm" placeholder="Tìm nhanh theo mã SKU hoặc tên sản phẩm..." autocomplete="off" />
           </div>
           <p id="sku-picker-scope" class="muted"></p>
           <div id="sku-picker-table" class="table-wrap rule-skus-table-wrap"></div>
@@ -530,15 +532,16 @@
             <button type="button" id="close-line-sku-dialog">Đóng</button>
           </div>
           <div class="line-dialog-toolbar">
-            <input id="rule-sku-search" placeholder="Tìm kiếm mã SKU hoặc tên sản phẩm..." autocomplete="off" />
+            <input id="rule-sku-search" type="search" aria-label="Tìm theo mã SKU hoặc tên sản phẩm" placeholder="Tìm mã SKU hoặc tên sản phẩm" autocomplete="off" />
             <button type="button" id="btn-rule-select-all" class="btn-sm">Chọn tất cả</button>
             <button type="button" id="btn-rule-deselect-all" class="btn-sm">Bỏ chọn</button>
           </div>
-          <p id="rule-selected-count" class="muted"></p>
+          <p id="rule-selected-count" aria-live="polite" class="muted"></p>
+          <div id="line-sku-notice" class="error" role="alert"></div>
           <div id="rule-skus-table" class="table-wrap rule-skus-table-wrap"></div>
           <div class="confirm-actions">
             <button type="button" id="cancel-line-sku-dialog">Hủy</button>
-            <button type="button" id="btn-save-line-skus" class="primary">Add / Lưu SKU cho Line</button>
+            <button type="button" id="btn-save-line-skus" class="primary" disabled>Lưu danh sách SKU</button>
           </div>
         </dialog>
       </div>
