@@ -181,6 +181,20 @@ public sealed class Program
         integration.MapGet("/pallets/{code}/manifest", (string code, ProductionService service, CancellationToken ct) => service.ManifestAsync(code, ct));
         integration.MapGet("/receipts/{id:guid}/replacement-dispatches", (Guid id, ProductionService service, CancellationToken ct) =>
             service.ReplacementDispatchesAsync(id, ct));
+        // Share only the production constraints. Keep the factory's audit and user fields private.
+        integration.MapGet("/planning-standards", async (ProductionService service, CancellationToken ct) =>
+        {
+            var standards = await service.GetStandardsAsync(ct);
+            return new
+            {
+                packedProducts = standards.PackagingSpecs.Where(s => s.UnitsPerCarton > 0).Select(s => s.ProductId),
+                lines = new[] { "A", "B", "C", "D" }.Select(code => new
+                {
+                    code,
+                    productIds = standards.LineRules.Where(r => r.ProductionLine == code).Select(r => r.ProductId)
+                })
+            };
+        });
         integration.MapGet("/production-supply", (DateOnly from, ProductionService service, CancellationToken ct) =>
             service.DeliverySupplyAsync(from, ct));
         integration.MapGet("/dispatches", ([Microsoft.AspNetCore.Mvc.FromQuery] Guid[] warehouseIds,
