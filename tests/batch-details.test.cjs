@@ -13,6 +13,7 @@ class Element {
   prepend(...children) { this.children.unshift(...children); }
   replaceChildren(...children) { this._text = ''; this.children = children; }
   querySelector(tag) { return this.children.find(child => child.tagName === tag); }
+  removeAttribute(name) { delete this.attributes[name]; delete this[name]; }
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, fn) { (this.events[name] ??= []).push(fn); }
   showModal() { this.open = true; }
@@ -797,6 +798,7 @@ test('production requires a published SKU with a packaging spec and permission o
       { id: 'sku-3', sku: 'SKU003', name: 'Nước cam', status: 'Published' },
       { id: 'sku-4', sku: 'SKU004', name: 'Sữa', status: 'Draft' }
     ];
+    standardsReady = true;
     standards = {
       packagingSpecs: [
         { productId: 'sku-1', sku: 'SKU001', productName: 'Nước suối 500ml', unitsPerCarton: 24 },
@@ -872,4 +874,168 @@ test('production form offers released plans for explicit early or delayed batch 
   app.nodes['production-plan'].value = 'plan';
   await app.run('loadProductionPlanOptions()');
   assert.equal(app.nodes['production-plan'].value, 'plan');
+});
+
+test('dispatch dialog only enables printing for the current, verified note and retries failures', async () => {
+  const app = await setup('', '/issuance');
+  const print = app.nodes['dispatch-print-btn'];
+  const detail = app.nodes['dispatch-detail-content'];
+  const dispatch = (id, status) => ({ note: { id, code: 'PX-' + id, splitFromPalletCode: 'PID-001' }, status, pallets: [] });
+  let resolveSlow;
+  let current = dispatch('A', 'Received');
+  app.context.getNote = async url => {
+    if (url.endsWith('/replacements')) return { pallets: [] };
+    if (url.endsWith('/slow')) return new Promise(resolve => { resolveSlow = resolve; });
+    if (!current) throw new Error('Dịch vụ tạm ngưng');
+    return current;
+  };
+  app.run('api = getNote');
+  await app.run("openDispatchNote('A')");
+  assert.equal(print.href, '/api/dispatches/A/print');
+  assert.match(detail.textContent, /Đã nhận kho.*PID-001/);
+  current = null;
+  const failed = app.run("openDispatchNote('B')");
+  assert.equal(print.hidden, true);
+  assert.equal(print.href, undefined);
+  await failed;
+  assert.match(detail.textContent, /Dịch vụ tạm ngưng/);
+  current = dispatch('A', 'Received');
+  await find(detail, 'Thử lại').onclick();
+  assert.match(detail.textContent, /không khớp/);
+  assert.equal(print.href, undefined);
+  const slow = app.run("openDispatchNote('slow')");
+  current = dispatch('B', 'Dispatched');
+  await app.run("openDispatchNote('B')");
+  resolveSlow(dispatch('slow', 'Received'));
+  await slow;
+  assert.equal(app.nodes['dispatch-title'].textContent, 'PX-B');
+  assert.equal(print.hidden, false);
+  assert.equal(print.href, '/api/dispatches/B/print');
+  assert.match(detail.textContent, /Đang vận chuyển/);
+});
+
+test('trace clears previous results immediately, including after a 404 or a late response', async () => {
+  const app = await setup('', '/traceability');
+  const form = app.nodes['trace-form'], result = app.nodes['trace-result'];
+  let resolveSlow;
+  app.context.FormData = class { constructor(target) { this.get = () => target; } };
+  app.context.trace = async url => {
+    if (url.endsWith('slow')) return new Promise(resolve => { resolveSlow = resolve; });
+    if (url.endsWith('missing')) throw Object.assign(new Error('404'), { status: 404 });
+    return { batch, sku: 'SKU001', cartonCodes: [carton], units: [] };
+  };
+  app.run('api = trace');
+  const search = target => form.onsubmit({ target, preventDefault() {} });
+  await search('valid');
+  assert.ok(find(result, 'Mở chi tiết lô và mapping'));
+  const slow = search('slow');
+  assert.doesNotMatch(result.textContent, /SKU001|chi tiết lô/);
+  await search('missing');
+  resolveSlow({ batch, sku: 'old', cartonCodes: [], units: [] });
+  await slow;
+  assert.equal(result.textContent, 'Không tìm thấy mã missing.');
+  form.oninput();
+  assert.equal(result.textContent, '');
+});
+
+test('factory reports invalidate totals, in-flight requests and Excel when filters change', async () => {
+  const app = await setup('', '/reports');
+  await app.run('initializeFactoryReports()');
+  const fields = app.nodes;
+  let finish;
+  app.context.pendingReport = () => new Promise(resolve => { finish = resolve; });
+  fields['report-warehouse'].value = 'warehouse';
+  fields['report-filters'].onchange();
+  assert.equal(fields['report-export'].disabled, true);
+  assert.equal(app.run('reportExport'), null);
+  assert.equal(fields['report-totals'].textContent, '');
+  assert.equal(fields['report-detail'].hidden, true);
+  app.run('api = pendingReport');
+  const pending = app.run('loadFactoryReport()');
+  fields['report-from'].value = '2026-11-01';
+  fields['report-filters'].oninput();
+  finish({ warehouses: [], rows: [{ warehouseId: 'warehouse', dispatchDate: '2026-12-01' }] });
+  await pending;
+  assert.equal(fields['report-export'].disabled, true);
+  assert.match(fields['report-status'].textContent, /Bộ lọc đã thay đổi/);
+});
+
+test('failed standards never enable saving, retry loads real rules and clearing a line requires consent', async () => {
+  const app = await setup('', '/master-data');
+  const n = app.nodes;
+  const save = n['btn-save-line-skus'];
+  app.run("api = async () => { throw new Error('503'); }");
+  await app.run('loadProductStandards()');
+  assert.equal(save.disabled, true);
+  assert.equal(n['save-packaging'].disabled, true);
+  assert.equal(n['line-rules-summary'].textContent, '');
+  app.run("openLineSkuDialog('A')");
+  assert.equal(n['line-sku-dialog'].open, false);
+  const writes = [];
+  app.context.mock = async (url, method, body) => {
+    if (method === 'POST') { writes.push(body); return; }
+    if (url === '/api/catalog/products') return [
+      { id: '1', sku: 'SKU001', name: 'Sữa đậu', status: 'Published' },
+      { id: '2', sku: 'SKU002', name: 'Trà xanh', status: 'Published' },
+    ];
+    return { packagingSpecs: [], lineRules: [{ productId: '1', productionLine: 'A', sku: 'SKU001' }] };
+  };
+  app.run('api = mock');
+  await find(n['standards-status'], 'Thử lại').onclick();
+  find(n['line-rules-summary'], 'Cấu hình SKU').onclick();
+  assert.equal(save.disabled, false);
+  n['rule-sku-search'].value = 'sua dau';
+  n['rule-sku-search'].oninput();
+  assert.match(n['rule-skus-table'].textContent, /SKU001/);
+  assert.doesNotMatch(n['rule-skus-table'].textContent, /SKU002/);
+  const walk = node => [node, ...node.children.flatMap(walk)];
+  assert.match(walk(n['rule-skus-table']).find(node => node.type === 'checkbox').attributes['aria-label'], /SKU001/);
+  n['btn-rule-deselect-all'].onclick();
+  n['btn-rule-select-all'].onclick();
+  assert.equal(app.run('ruleDraftIds.size'), 1);
+  n['btn-rule-deselect-all'].onclick();
+  let pending = save.onclick();
+  assert.match(n['confirm-body'].textContent, /Line A.*tất cả SKU/);
+  n['confirm-cancel'].onclick();
+  await pending;
+  assert.equal(writes.length, 0);
+  assert.equal(n['line-sku-dialog'].open, true);
+  pending = save.onclick();
+  n['confirm-ok'].onclick();
+  await pending;
+  assert.deepEqual(JSON.parse(JSON.stringify(writes)), [{ productionLine: 'A', productIds: [] }]);
+});
+
+test('packaging delete identifies the SKU and quantity and only submits on explicit confirmation', async () => {
+  const app = await setup('', '/master-data');
+  const n = app.nodes;
+  const writes = [];
+  app.context.mock = async (url, method) => {
+    if (method === 'DELETE') { writes.push(url); return; }
+    if (url === '/api/catalog/products') return [];
+    return { packagingSpecs: writes.length ? [] : [{ productId: '1', sku: 'SKU001', productName: 'Sữa', unitsPerCarton: 24 }], lineRules: [] };
+  };
+  app.run('api = mock');
+  await app.run('loadProductStandards()');
+  const del = find(n['packaging-specs-table'], 'Xóa');
+  let pending = del.onclick();
+  assert.equal(n['confirm-cancel'].focused, true);
+  assert.match(n['confirm-body'].textContent, /SKU001.*24 sản phẩm/);
+  assert.equal(n['confirm-ok'].textContent, 'Xóa quy chuẩn');
+  n['confirm-cancel'].onclick();
+  await pending;
+  assert.equal(writes.length, 0);
+  pending = del.onclick();
+  n['confirm-ok'].onclick();
+  await pending;
+  assert.deepEqual(writes, ['/api/standards/packaging/1']);
+  assert.match(n['packaging-notice'].textContent, /Đã xóa.*SKU001/);
+});
+
+test('overview labels the batch count behind the totals and formats quantities in Vietnamese', async () => {
+  const app = await setup('', '/production');
+  app.context.fixture = { batch, cartonCount: 150, unitCount: 13176 };
+  app.run("api = async url => url === '/api/batches' ? [fixture] : []");
+  await app.run('refresh()');
+  assert.match(app.nodes.stats.textContent, /Trong 1 lô gần nhất.*13\.176/);
 });
