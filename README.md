@@ -2,6 +2,14 @@
 
 Project tự build/publish, không có ProjectReference hoặc source-link đến FSCM. Giao diện và API nhà máy được phục vụ cùng một domain/process. Chỉ kết nối DB `fscm_traceability`; không có connection string DB kho. Hai ứng dụng tích hợp bằng HTTP.
 
+## Đồng bộ lịch sản xuất và nguồn cung
+
+Khi xem lịch hoặc đối soát nguồn cung, nhà máy gửi phiên bản đã biết tới `POST /api/v1/factory-traceability/production-schedules/changes`. FSCM trả 204 nếu lịch vẫn giữ nguyên. Khi có thay đổi, FSCM gửi các tháng cần thay thế và danh sách tháng đã thu hồi. Tháng có sản lượng bằng 0 vẫn có hiệu lực và được ưu tiên hơn kế hoạch năm.
+
+FSCM gọi `POST /api/integration/production-supply/changes` để lấy các nhóm tuần có thay đổi, bao gồm cả hàng đã nhận, nhận bổ sung và phân bổ đã hủy. Hai API dùng khóa tích hợp hiện có. Các đường GET cũ vẫn hoạt động khi triển khai lần lượt hai dịch vụ.
+
+Trên Azure App Service, nhà máy lưu bản đã xác minh dưới dạng mã hóa trong `HOME/data/fscm-sync`. Khi ứng dụng khởi động lại, nhà máy xác minh lại phiên bản với FSCM trước khi sử dụng. Nếu chưa có bản lưu hợp lệ thì cần tải dữ liệu ban đầu.
+
 ## Chạy local
 
 ```powershell
