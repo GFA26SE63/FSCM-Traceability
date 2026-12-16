@@ -23,6 +23,8 @@ public sealed class Program
             sp.GetRequiredService<IConfiguration>().GetConnectionString("TraceabilityConnection")
                 ?? throw new InvalidOperationException("Set ConnectionStrings__TraceabilityConnection."), npgsql => npgsql.EnableRetryOnFailure()));
         builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<PublishedScheduleCheckpoint>();
+        builder.Services.AddSingleton<PublishedScheduleCache>();
         builder.Services.AddScoped<ProductionService>();
         builder.Services.AddScoped<FactorySkuMasterService>();
         builder.Services.AddScoped<FactorySkuSyncScheduleService>();
@@ -195,6 +197,7 @@ public sealed class Program
                 })
             };
         });
+        integration.MapPost("/production-supply/changes", ProductionSupplySync.ChangesAsync);
         integration.MapGet("/production-supply", (DateOnly from, ProductionService service, CancellationToken ct) =>
             service.DeliverySupplyAsync(from, ct));
         integration.MapGet("/dispatches", ([Microsoft.AspNetCore.Mvc.FromQuery] Guid[] warehouseIds,

@@ -19,7 +19,7 @@ public interface IFscmGateway
     Task<WarehouseShortage[]> ReceiptShortagesAsync(Guid receiptId, string accessToken, CancellationToken ct);
 }
 
-public sealed class FscmGateway(HttpClient http, IConfiguration configuration) : IFscmGateway
+public sealed class FscmGateway(HttpClient http, IConfiguration configuration, PublishedScheduleCache? schedules = null) : IFscmGateway
 {
     private async Task<T> Send<T>(HttpMethod method, string path, object? body, string? token, CancellationToken ct,
         string? notFoundMessage = null, string? integrationKey = null, int? timeoutSeconds = null)
@@ -65,6 +65,7 @@ public sealed class FscmGateway(HttpClient http, IConfiguration configuration) :
             throw new FactoryException(503, "Chưa cấu hình khóa kết nối lịch sản xuất với FSCM.");
         try
         {
+            if (schedules is not null && await schedules.LoadAsync(http, key, ct) is { } snapshot) return snapshot;
             return await Send<PublishedSchedule>(HttpMethod.Get,
                 "api/v1/factory-traceability/production-schedules/active", null, null, ct, integrationKey: key);
         }
