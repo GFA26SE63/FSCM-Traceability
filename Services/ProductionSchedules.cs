@@ -46,6 +46,7 @@ public sealed partial class ProductionService
         {
             var product = group.First();
             var actual = byProduct[group.Key];
+            var daily = period == "day" ? actual.Single() : null;
             var destinations = group.GroupBy(x => x.WarehouseId).Select(warehouse =>
             {
                 var entry = warehouse.First();
@@ -57,6 +58,11 @@ public sealed partial class ProductionService
                 group.Sum(x => (long)x.CartonCount), actual.Sum(x => (long)x.ProducedQuantity),
                 actual.Sum(x => (long)x.DispatchedQuantity), actual.Sum(x => (long)x.ReceivedQuantity), destinations)
             {
+                // Mã lịch tại nhà máy có thể khác mã FSCM khi giữ liên kết với lô cũ.
+                ProductionScheduleId = daily?.Id,
+                PublishedVersion = daily?.PublishedVersion,
+                SupplementalQuantity = actual.Sum(x => (long)x.SupplementalQuantity),
+                RemainingQuantity = actual.Sum(x => Math.Max(0L, (long)x.PublishedCartonCount - x.ProducedQuantity)),
                 Buckets = ScheduleBuckets(group, period, from, to)
             };
         }).OrderBy(p => p.Sku).ToArray();
@@ -80,12 +86,13 @@ public sealed partial class ProductionService
         }).ToArray();
     }
 
-    public Task<FactoryProductionSchedule[]> AvailableSchedulesAsync(Guid productId, CancellationToken ct) => AtomicResult(async () =>
+    public Task<FactoryProductionSchedule[]> AvailableSchedulesAsync(Guid productId, CancellationToken ct, bool includeCompleted = false) => AtomicResult(async () =>
     {
         await ApplyPublishedSchedulesAsync(ct);
         var plans = await source.Set<FactoryProductionSchedule>().AsNoTracking().Where(x => x.ProductId == productId &&
             x.PublishedVersion > 0 && x.Status != "Cancelled" && x.PublishedCartonCount > 0).OrderBy(x => x.StartDate).ToArrayAsync(ct);
-        return (await ScheduleActualsAsync(plans, ct)).Where(x => x.ProducedQuantity < x.PublishedCartonCount).ToArray();
+        await ScheduleActualsAsync(plans, ct);
+        return includeCompleted ? plans : plans.Where(x => x.ProducedQuantity < x.PublishedCartonCount).ToArray();
     }, ct);
 
     // Keep received and cancelled releases in the feed to reconcile existing delivery commitments.
@@ -107,18 +114,33 @@ public sealed partial class ProductionService
             select new { Pallet = p, PlanId = b.ProductionScheduleId!.Value }).ToArrayAsync(ct);
         var pids = pallets.Select(x => x.Pallet.Id).ToArray();
         var cartonCounts = await source.Set<FactoryCarton>().Where(x => pids.Contains(x.PalletId)).GroupBy(x => x.PalletId)
-            .Select(x => new { Id = x.Key, Count = x.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count, ct);
-        var supplements = await source.Set<FactoryReceiptSupplement>().AsNoTracking().Where(x => pids.Contains(x.ReceivedPalletId)).ToArrayAsync(ct);
+            .Select(g => new { Id = g.Key, Planned = g.Count(c => !c.IsSupplemental), Extra = g.Count(c => c.IsSupplemental) })
+            .ToDictionaryAsync(x => x.Id, ct);
+        var supplements = await source.Set<FactoryReceiptSupplement>().AsNoTracking()
+            .Where(x => pids.Contains(x.ReceivedPalletId) || pids.Contains(x.OriginalPalletId)).ToArrayAsync(ct);
         var palletsByPlan = pallets.ToLookup(x => x.PlanId);
         var supplementsByPallet = supplements.ToLookup(x => x.ReceivedPalletId);
+        var replacementsByOriginal = supplements.Where(x => x.OriginalPalletId != x.ReceivedPalletId).ToLookup(x => x.OriginalPalletId);
+        // Chỉ tra CID ngoài lịch cho biên bản cần đối chiếu. Lô thủ công không thuộc
+        // lịch nào cũng có thể bù thiếu theo phiếu, giống thùng bổ sung ở lịch khác.
+        var inspected = pallets.Where(x => x.Pallet.ReceiptInspectionJson is not null && cartonCounts.GetValueOrDefault(x.Pallet.Id)?.Extra > 0)
+            .Select(x => x.Pallet.Id).Union(replacementsByOriginal.SelectMany(g => g.Select(x => x.ReceivedPalletId))).ToArray();
+        HashSet<string> unplannedCodes = inspected.Length == 0 ? [] : await (
+            from c in source.Set<FactoryCarton>()
+            join p in source.Set<FactoryPallet>() on c.PalletId equals p.Id
+            join b in source.Set<FactoryProductionBatch>() on p.ProductionBatchId equals b.Id
+            where inspected.Contains(c.PalletId) && (c.IsSupplemental || b.ProductionScheduleId == null)
+            select c.Code).ToHashSetAsync(ct);
         foreach (var plan in plans)
         {
-            plan.ProducedQuantity = 0; plan.DispatchedQuantity = 0; plan.ReceivedQuantity = 0;
+            plan.ProducedQuantity = 0; plan.SupplementalQuantity = 0; plan.DispatchedQuantity = 0; plan.ReceivedQuantity = 0;
             var receivedByWarehouse = new Dictionary<Guid, int>();
             foreach (var item in palletsByPlan[plan.Id])
             {
                 var p = item.Pallet;
-                var cartonCount = cartonCounts.GetValueOrDefault(p.Id);
+                if (!cartonCounts.TryGetValue(p.Id, out var counts)) continue;
+                var cartonCount = counts.Planned;
+                plan.SupplementalQuantity += counts.Extra;
                 plan.ProducedQuantity += cartonCount;
                 if (p.Status is "Dispatched" or "Received") plan.DispatchedQuantity += cartonCount;
                 if (p.Status != "Received" || p.DestinationWarehouseId is not { } warehouse) continue;
@@ -129,7 +151,16 @@ public sealed partial class ProductionService
                         .Select(x => x.CartonCode).ToHashSet(StringComparer.Ordinal);
                     // Supplements are validated against the original inspection; count each received CID once.
                     physical.UnionWith(supplementsByPallet[p.Id].SelectMany(x => x.ReceivedCartonCodes));
-                    physicalCount = Math.Min(cartonCount, physical.Count);
+                    physicalCount = physical.Count(code => !unplannedCodes.Contains(code));
+                    foreach (var row in replacementsByOriginal[p.Id])
+                    {
+                        // Hàng hỏng đã được kiểm đếm. Chỉ khép phần thiếu của lịch gốc khi
+                        // kho thực nhận hàng bù, trừ thùng theo lịch đã tính trên pallet nhận.
+                        var missing = row.CoveredCartonCodes.Count(code => !physical.Contains(code) && !unplannedCodes.Contains(code));
+                        var plannedReceived = row.ReceivedCartonCodes.Count(code => !unplannedCodes.Contains(code));
+                        physicalCount += Math.Max(0, missing - plannedReceived);
+                    }
+                    physicalCount = Math.Min(cartonCount, physicalCount);
                 }
                 plan.ReceivedQuantity += physicalCount;
                 receivedByWarehouse[warehouse] = receivedByWarehouse.GetValueOrDefault(warehouse) + physicalCount;
@@ -159,7 +190,11 @@ public sealed partial class ProductionService
         {
             plan = await source.Set<FactoryProductionSchedule>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == explicitId, ct);
             if (plan is null || plan.ProductId != request.ProductId || plan.PublishedVersion == 0 || plan.Status == "Cancelled")
+            {
+                if (request.ExpectedPublishedVersion.HasValue)
+                    throw FactoryException.Conflict("Lịch đã thay đổi hoặc bị thu hồi. Tải lại lịch trước khi cấp mã.");
                 throw FactoryException.Validation("Chọn kế hoạch đã phát hành đúng SKU.");
+            }
         }
         else
         {
@@ -167,10 +202,28 @@ public sealed partial class ProductionService
                 x.StartDate == request.ProductionDate && x.PublishedVersion > 0 && x.Status != "Cancelled").ToArrayAsync(ct);
             plan = matches.Length == 1 ? matches[0] : null;
         }
-        if (plan is null) return null; // Legacy ad-hoc production remains valid.
+        if (request.ExpectedPublishedVersion is { } version && plan?.PublishedVersion != version)
+            throw FactoryException.Conflict("Lịch đã thay đổi. Tải lại lịch và kiểm tra số thùng trước khi cấp mã.");
+        var extra = request.SupplementalCartonCount ?? 0;
+        if (plan is null)
+        {
+            if (extra > 0) throw FactoryException.Validation("Chọn lịch đã phát hành để ghi nhận sản xuất bổ sung.");
+            return null; // Vẫn cho phép tạo lô tự do như trước khi không có lịch phù hợp.
+        }
+
+        // Có thể sản xuất riêng cả lô bổ sung dù lịch vẫn chưa đủ.
+        if (extra == request.CartonCount) return plan.Id;
         var produced = await (from c in source.Set<FactoryCarton>() join p in source.Set<FactoryPallet>() on c.PalletId equals p.Id
-            join b in source.Set<FactoryProductionBatch>() on p.ProductionBatchId equals b.Id where b.ProductionScheduleId == plan.Id select c.Id).CountAsync(ct);
-        if ((long)produced + request.CartonCount > plan.PublishedCartonCount) throw FactoryException.Validation("Số thùng vượt tổng sản xuất đã phát hành còn lại của kế hoạch.");
+            join b in source.Set<FactoryProductionBatch>() on p.ProductionBatchId equals b.Id
+            where b.ProductionScheduleId == plan.Id && !c.IsSupplemental select c.Id).CountAsync(ct);
+        var remaining = Math.Max(0, plan.PublishedCartonCount - produced);
+        var overflow = Math.Max(0, request.CartonCount - remaining);
+        if (extra != overflow)
+        {
+            if (request.SupplementalCartonCount is null)
+                throw FactoryException.Validation($"Lịch còn {remaining} thùng. Xác nhận {overflow} thùng bổ sung và chọn lý do để cấp mã.");
+            throw FactoryException.Conflict($"Lịch còn {remaining} thùng. Tải lại lịch và xác nhận phần bổ sung trước khi cấp mã.");
+        }
         return plan.Id;
     }
 }

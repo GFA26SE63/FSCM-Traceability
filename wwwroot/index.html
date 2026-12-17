@@ -4,13 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
-    <link rel="stylesheet" href="/app.css?v=factory-ui-1215" />
-    <link rel="stylesheet" href="/schedules.css?v=1" />
+    <link rel="stylesheet" href="/app.css?v=factory-ui-1217" />
+    <link rel="stylesheet" href="/schedules.css?v=2" />
     <script src="/report-workbook.js" defer></script>
     <script src="/reports.js?v=factory-reports-5" defer></script>
     <script src="/transport.js?v=2" defer></script>
-    <script src="/schedules.js?v=1" defer></script>
-    <script src="/app.js?v=factory-ui-1215" defer></script>
+    <script src="/schedules.js?v=2" defer></script>
+    <script src="/production.js?v=1" defer></script>
+    <script src="/app.js?v=factory-ui-1217" defer></script>
   </head>
   <body>
     <header>
@@ -29,8 +30,8 @@
         <details id="nav-production-group" class="nav-group">
           <summary><span class="nav-index">01</span><span>Sản xuất</span></summary>
           <div class="nav-submenu">
-            <a id="nav-production" href="/production">Sản xuất &amp; đóng hàng</a>
             <a id="nav-production-schedules" href="/production-schedules">Lịch sản xuất</a>
+            <a id="nav-production" href="/production">Lô đã sản xuất</a>
           </div>
         </details>
         <a id="nav-issuance" href="/issuance"><span class="nav-index">02</span><span>Phát hành đến kho</span></a>
@@ -81,33 +82,45 @@
           <nav class="breadcrumbs" aria-label="Điều hướng phân cấp">
             <a href="/">Trang chủ</a>
             <span aria-hidden="true">/</span>
-            <span id="breadcrumb-current" aria-current="page">Điều hành traceability</span>
+            <span id="breadcrumb-current" aria-current="page">Lô đã sản xuất</span>
           </nav>
           <div id="production-overview" class="intro">
             <div>
-              <span class="eyebrow">TỪ NHÀ MÁY ĐẾN KHO</span>
-              <h1>Điều hành traceability</h1>
-              <p>
-                Lô sản xuất → Thùng carton → Serial sản phẩm
-              </p>
+              <span class="eyebrow">01 · SẢN XUẤT</span>
+              <h1>Lô đã sản xuất</h1>
+              <p>Chọn SKU trong lịch ngày để ghi nhận sản lượng và cấp mã.</p>
             </div>
-            <button id="refresh">Làm mới dữ liệu</button>
+            <div class="row-actions">
+              <a class="button production-start" href="/production-schedules">Mở lịch sản xuất</a>
+              <button id="refresh">Làm mới</button>
+            </div>
           </div>
         </div>
         <div id="stats" class="stats"></div>
         <section id="production" class="panel workflow-section">
           <div class="section-title">
+            <h2>Lịch sử cấp mã</h2>
+            <button type="button" id="start-manual-production">Tạo lô thủ công</button>
+          </div>
+          <div id="production-history"></div>
+        </section>
+        <dialog id="schedule-production-dialog" aria-labelledby="production-title">
+          <div class="dialog-header">
             <div>
-              <span class="eyebrow">01 · SẢN XUẤT & ĐÓNG HÀNG</span>
-              <h2>Tạo lô sản xuất</h2>
+              <span class="eyebrow" id="production-caption"></span>
+              <h2 id="production-title">Ghi nhận sản xuất</h2>
             </div>
-            <span class="pill">Một SKU / lô</span>
+            <button type="button" id="close-production">Đóng</button>
+          </div>
+          <div id="production-context" hidden>
+            <strong id="production-product"></strong>
+            <div id="production-progress"></div>
           </div>
           <form id="production-form">
             <div class="fields">
               <label
                 >Mã nhà máy<input
-                  name="factoryCode"
+                  id="production-factory" name="factoryCode"
                   value="F01"
                   pattern="[A-Z0-9]{1,12}"
                   maxlength="12"
@@ -121,7 +134,7 @@
                   <option>D</option>
                 </select></label
               >
-              <div class="wide picker-field">
+              <div id="production-picker" class="wide picker-field">
                 <span class="field-label">SKU</span>
                 <input type="hidden" name="productId" id="products" required />
                 <button type="button" id="btn-pick-production-sku" class="picker-trigger">
@@ -139,24 +152,51 @@
                 >Hạn sử dụng<input name="expirationDate" id="production-expiry" type="date" readonly aria-describedby="production-expiry-hint" />
                 <small id="production-expiry-hint" class="muted" aria-live="polite"></small>
               </label>
-              <label id="production-carton-field">Số thùng<input name="cartonCount" id="production-carton-count" type="number" min="1" max="9999" step="1" value="1" required /></label>
-              <label>Sản phẩm / thùng<input id="units-per-carton" type="number" readonly /></label>
-              <label>Kế hoạch sản xuất<select id="production-plan"><option value="">Tự liên kết kế hoạch trong ngày</option></select><small id="production-plan-hint" class="muted">Chọn kế hoạch khi sản xuất sớm hoặc trễ.</small></label>
+              <label id="production-plan-field">Kế hoạch sản xuất<select id="production-plan"><option value="">Tự liên kết kế hoạch trong ngày</option></select><small id="production-plan-hint" class="muted">Chọn kế hoạch khi sản xuất sớm hoặc trễ.</small></label>
+              <label id="production-units-field">Sản phẩm / thùng<input id="units-per-carton" type="number" readonly /></label>
             </div>
-            <div class="form-footer">
-              <div>
-                <span id="production-total" role="status" aria-live="polite" aria-atomic="true"></span>
-                <div id="packaging-spec-hint" class="muted"></div>
+            <p id="production-timing" hidden></p>
+            <div id="production-carton-field">
+              <div class="production-count-heading">
+                <label for="production-carton-count">Số thùng thực tế</label>
+                <span id="production-remaining"></span>
               </div>
-              <button id="btn-simulate-production" class="primary" disabled>Sản xuất &amp; cấp mã</button>
+              <div class="production-count-entry">
+                <input name="cartonCount" id="production-carton-count" type="number" inputmode="numeric" min="1" max="9999" step="1" value="1" required aria-describedby="production-remaining production-limit" />
+                <button type="button" id="production-fill" hidden>Nhập số còn lại</button>
+              </div>
+              <small class="error" id="production-limit" role="alert"></small>
+            </div>
+            <label id="supplement-only-field" hidden><input id="supplement-only" type="checkbox" />Toàn bộ lô này là hàng bổ sung</label>
+            <div class="production-summary" aria-live="polite" aria-atomic="true">
+              <strong id="production-total"></strong>
+              <div id="production-split"></div>
+            </div>
+            <div id="supplement-fields" hidden>
+              <label>Lý do sản xuất bổ sung
+                <select id="supplement-reason">
+                  <option value="">Chọn lý do</option>
+                  <option value="replacement">Bù hàng thiếu, hỏng tại kho</option>
+                  <option value="reserve">Sản xuất dự phòng</option>
+                </select>
+              </label>
+              <label>Tham chiếu (nếu có)
+                <input id="supplement-reference" type="text" maxlength="120" placeholder="Mã kho hoặc số biên bản" />
+              </label>
+              <small id="supplement-hint"></small>
+            </div>
+            <div id="production-error" class="error" role="alert"></div>
+            <div class="form-footer">
+              <div id="packaging-spec-hint" class="muted"></div>
+              <button id="btn-simulate-production" class="primary" disabled>Xác nhận &amp; cấp mã</button>
             </div>
           </form>
-        </section>
+        </dialog>
         <section id="production-schedules" class="panel workflow-section" hidden>
           <div class="px-head">
             <div>
-              <div class="px-title"><h1>Lịch sản xuất</h1><span class="px-lock">Chỉ xem</span></div>
-              <div class="px-meta">Nhà máy · Kế hoạch đã công bố từ FSCM</div>
+              <div class="px-title"><h1>Lịch sản xuất</h1><span class="px-lock">Đã công bố</span></div>
+              <div class="px-meta">Chọn ngày để ghi nhận sản lượng theo kế hoạch từ FSCM.</div>
             </div>
             <button type="button" id="schedule-refresh">Tải lại</button>
           </div>

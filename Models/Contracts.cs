@@ -12,7 +12,12 @@ public sealed record PalletDispatchInfo(Guid PalletId, Guid? DispatchNoteId, str
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SimulateProductionRequest(string FactoryCode, string ProductionLine, Guid ProductId,
-    DateOnly ProductionDate, DateOnly ExpirationDate, int CartonCount, Guid? ProductionScheduleId = null);
+    DateOnly ProductionDate, DateOnly ExpirationDate, int CartonCount, Guid? ProductionScheduleId = null,
+    // Bỏ qua các trường mới khi vắng mặt để giữ nguyên hash của yêu cầu cũ.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SupplementalCartonCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SupplementReason = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SupplementReference = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ExpectedPublishedVersion = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record UpsertPackagingSpecRequest(Guid ProductId, int UnitsPerCarton);
 public sealed record SetLineSkusRequest(string ProductionLine, Guid[] ProductIds);
@@ -49,6 +54,7 @@ public sealed record BatchDetail(FactoryProductionBatch Batch, string Sku, strin
     PalletOverview[] Pallets, int CartonCount, int UnitCount);
 public sealed record MappingRow
 {
+    public bool IsSupplemental { get; init; }
     public string BatchCode { get; init; } = "";
     public string PalletCode { get; init; } = "";
     public string CartonCode { get; init; } = "";
@@ -79,7 +85,10 @@ public sealed record ReadyPalletView(
 
 public sealed record CartonDispatchLine(Guid BatchId, int CartonCount);
 public sealed record ReadyCartonBatch(Guid BatchId, string BatchCode, string Sku, string ProductName,
-    DateOnly ProductionDate, DateOnly ExpirationDate, int CartonCount);
+    DateOnly ProductionDate, DateOnly ExpirationDate, int CartonCount)
+{
+    public int SupplementalCartonCount { get; init; }
+}
 public sealed record PublishedSchedule(DateOnly[] Months, PublishedScheduleLine[] Lines);
 public sealed record PublishedScheduleLine(DateOnly Date, Guid ProductId, string Sku, string ProductName,
     Guid WarehouseId, string WarehouseCode, string WarehouseName, int CartonCount, Guid ScheduleId, Guid DistributionId,
@@ -91,6 +100,10 @@ public sealed record ScheduleBucket(DateOnly From, DateOnly To, long CartonCount
 public sealed record ScheduledProduct(Guid ProductId, string Sku, string ProductName, int? UnitsPerCarton,
     long CartonCount, long ProducedQuantity, long DispatchedQuantity, long ReceivedQuantity, ScheduledDestination[] Warehouses)
 {
+    public Guid? ProductionScheduleId { get; init; }
+    public int? PublishedVersion { get; init; }
+    public long SupplementalQuantity { get; init; }
+    public long RemainingQuantity { get; init; }
     public ScheduleBucket[] Buckets { get; init; } = [];
 }
 public sealed record ScheduledDay(DateOnly Date, int SkuCount, long CartonCount);
