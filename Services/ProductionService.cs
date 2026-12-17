@@ -26,6 +26,16 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             throw FactoryException.Validation("Nhập ngày sản xuất hợp lệ, không ở tương lai.");
         if (data.CartonCount is < 1 or > 9999)
             throw FactoryException.Validation("Nhập số thùng của lô từ 1 đến 9.999.");
+        var extra = data.SupplementalCartonCount ?? 0;
+        if (extra < 0 || extra > data.CartonCount)
+            throw FactoryException.Validation("Số thùng bổ sung phải nằm trong tổng số thùng của lô.");
+        if (extra == 0 && (data.SupplementReason is not null || !string.IsNullOrWhiteSpace(data.SupplementReference)))
+            throw FactoryException.Validation("Chỉ ghi lý do và tham chiếu khi có thùng bổ sung.");
+        if (extra > 0 && data.SupplementReason is not ("replacement" or "reserve"))
+            throw FactoryException.Validation("Chọn lý do bổ sung để bù hàng thiếu, hỏng hoặc dự phòng.");
+        if (data.SupplementReference is { } reference &&
+            (reference.Length > 120 || reference.Any(c => c is '<' or '>' || char.IsControl(c))))
+            throw FactoryException.Validation("Tham chiếu tối đa 120 ký tự văn bản, không chứa thẻ hoặc ký tự điều khiển.");
     }
 
     public async Task<FactoryBatchView[]> ListAsync(CancellationToken ct)
@@ -92,20 +102,20 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             join p in source.Set<FactoryPallet>().AsNoTracking() on c.PalletId equals p.Id
             join b in source.Set<FactoryProductionBatch>().AsNoTracking() on p.ProductionBatchId equals b.Id
             where b.Id == id && (pallet == null || p.Code == pallet) && (carton == null || c.Code == carton)
-            select new { c.Id, CartonCode = c.Code, PalletCode = p.Code, BatchCode = b.Code, b.Sku, b.ProductionDate, b.ExpirationDate };
+            select new { c.Id, c.IsSupplemental, CartonCode = c.Code, PalletCode = p.Code, BatchCode = b.Code, b.Sku, b.ProductionDate, b.ExpirationDate };
         var term = search?.Trim().ToUpperInvariant();
         if (level == "cartons")
         {
             // A serial (UID) search finds the carton that holds it.
             if (!string.IsNullOrEmpty(term)) cartons = cartons.Where(c => c.CartonCode.ToUpper().Contains(term) || c.PalletCode.ToUpper().Contains(term) || c.Sku.ToUpper().Contains(term)
                 || source.Set<FactoryProductUnit>().Any(u => u.CartonId == c.Id && u.Code.ToUpper().Contains(term)));
-            return cartons.Select(c => new MappingRow { BatchCode = c.BatchCode, PalletCode = c.PalletCode, CartonCode = c.CartonCode, Sku = c.Sku,
+            return cartons.Select(c => new MappingRow { IsSupplemental = c.IsSupplemental, BatchCode = c.BatchCode, PalletCode = c.PalletCode, CartonCode = c.CartonCode, Sku = c.Sku,
                 UnitsInCarton = source.Set<FactoryProductUnit>().Count(u => u.CartonId == c.Id), ProductionDate = c.ProductionDate, ExpirationDate = c.ExpirationDate });
         }
         var units = from c in cartons join u in source.Set<FactoryProductUnit>().AsNoTracking() on c.Id equals u.CartonId
-            select new { c.BatchCode, c.PalletCode, c.CartonCode, c.Sku, UnitCode = u.Code, c.ProductionDate, c.ExpirationDate, CartonId = c.Id };
+            select new { c.IsSupplemental, c.BatchCode, c.PalletCode, c.CartonCode, c.Sku, UnitCode = u.Code, c.ProductionDate, c.ExpirationDate, CartonId = c.Id };
         if (!string.IsNullOrEmpty(term)) units = units.Where(u => u.UnitCode.ToUpper().Contains(term) || u.CartonCode.ToUpper().Contains(term) || u.PalletCode.ToUpper().Contains(term) || u.Sku.ToUpper().Contains(term));
-        return units.Select(u => new MappingRow { BatchCode = u.BatchCode, PalletCode = u.PalletCode, CartonCode = u.CartonCode, Sku = u.Sku, UnitCode = u.UnitCode,
+        return units.Select(u => new MappingRow { IsSupplemental = u.IsSupplemental, BatchCode = u.BatchCode, PalletCode = u.PalletCode, CartonCode = u.CartonCode, Sku = u.Sku, UnitCode = u.UnitCode,
             UnitsInCarton = source.Set<FactoryProductUnit>().Count(x => x.CartonId == u.CartonId), ProductionDate = u.ProductionDate, ExpirationDate = u.ExpirationDate });
     }
 
@@ -253,8 +263,11 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             var sequence = (await source.Set<FactoryProductionBatch>().Where(x => x.FactoryCode == data.FactoryCode && x.ProductionDate == data.ProductionDate)
                 .MaxAsync(x => (int?)x.DailySequence, ct) ?? 0) + 1;
             if (sequence > 9999) throw FactoryException.Conflict("Đã hết dải 4 số cho ngày sản xuất này.");
+            if (offlineSyncedAt is null) await ApplyPublishedSchedulesAsync(ct);
             var scheduleId = await ResolveProductionScheduleAsync(data, ct);
             var batch = new FactoryProductionBatch { Id = Guid.NewGuid(), ProductionScheduleId = scheduleId, Code = BatchCode(data.FactoryCode, data.ProductionDate, data.ProductionLine, sequence),
+                SupplementalCartonCount = data.SupplementalCartonCount ?? 0, SupplementReason = data.SupplementReason,
+                SupplementReference = string.IsNullOrWhiteSpace(data.SupplementReference) ? null : data.SupplementReference.Trim(),
                 FactoryCode = data.FactoryCode, ProductionLine = data.ProductionLine, DailySequence = sequence, ProductId = product.Id, Sku = product.Sku, ProductName = product.Name,
                 ProductionDate = data.ProductionDate, ExpirationDate = expirationDate, UnitsPerCarton = spec.UnitsPerCarton,
                 ShelfLifeHoursUsed = product.ShelfLifeHours, SkuMasterUpdatedAt = product.UpdatedAt, OfflineSkuSyncedAt = offlineSyncedAt,
@@ -266,7 +279,8 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
             source.Add(pallet);
             for (var c = 0; c < quantity; c++)
             {
-                var carton = new FactoryCarton { Id = Guid.NewGuid(), PalletId = pallet.Id, Sequence = ++cartonSequence, Code = $"CID-{identity}-{cartonSequence:D4}" };
+                var carton = new FactoryCarton { Id = Guid.NewGuid(), PalletId = pallet.Id, Sequence = ++cartonSequence,
+                    Code = $"CID-{identity}-{cartonSequence:D4}", IsSupplemental = c >= quantity - batch.SupplementalCartonCount };
                 source.Add(carton);
                 for (var u = 0; u < spec.UnitsPerCarton; u++)
                     source.Add(new FactoryProductUnit { Id = Guid.NewGuid(), CartonId = carton.Id, Sequence = ++unitSequence,
@@ -356,7 +370,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
         if (!warehouse.IsActive)
             throw FactoryException.Validation("Kho nhận hàng không hoạt động hoặc không tồn tại.");
 
-        var existingPallets = byCarton ? await PrepareCartonDispatchLinesAsync(request.CartonLines!, ct) : request.Split is null
+        var existingPallets = byCarton ? await PrepareCartonDispatchLinesAsync(request.CartonLines!, request.OriginalDispatchId.HasValue, ct) : request.Split is null
             ? await source.Set<FactoryPallet>().Where(x => legacyIds.Contains(x.Id)).ToArrayAsync(ct)
             : await source.Set<FactoryPallet>().Where(x => x.Code == request.Split.SourcePalletCode).ToArrayAsync(ct);
         if (!byCarton && existingPallets.Length != (request.Split is null ? legacyIds.Length : 1))

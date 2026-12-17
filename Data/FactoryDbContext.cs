@@ -47,8 +47,15 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         b.ToTable("FACTORY_PRODUCTION_BATCH", t => {
             t.HasCheckConstraint("CK_FACTORY_BATCH_Dates", "\"ProductionDate\" < \"ExpirationDate\"");
             t.HasCheckConstraint("CK_FACTORY_BATCH_Line", "\"ProductionLine\" IN ('A','B','C','D')");
+            t.HasCheckConstraint("CK_FACTORY_BATCH_Supplement",
+                "(\"SupplementalCartonCount\" = 0 AND \"SupplementReason\" IS NULL AND \"SupplementReference\" IS NULL) " +
+                "OR (\"SupplementalCartonCount\" BETWEEN 1 AND 9999 AND \"ProductionScheduleId\" IS NOT NULL " +
+                "AND \"SupplementReason\" IS NOT NULL AND \"SupplementReason\" IN ('replacement', 'reserve'))");
             t.HasCheckConstraint("CK_FACTORY_BATCH_Count", "\"DailySequence\" BETWEEN 1 AND 9999 AND \"UnitsPerCarton\" > 0");
         });
+        b.Property(x => x.SupplementalCartonCount).HasDefaultValue(0);
+        b.Property(x => x.SupplementReason).HasMaxLength(20);
+        b.Property(x => x.SupplementReference).HasMaxLength(120);
         b.HasOne<FactoryProductionSchedule>().WithMany().HasForeignKey(x => x.ProductionScheduleId).OnDelete(DeleteBehavior.Restrict);
         b.HasKey(x => x.Id); b.Property(x => x.Code).HasMaxLength(80); b.Property(x => x.FactoryCode).HasMaxLength(12);
         b.Property(x => x.Sku).HasMaxLength(50); b.Property(x => x.ProductName).HasMaxLength(300);
@@ -90,6 +97,7 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         d.Property(x => x.CreatedByName).HasMaxLength(150);
         var c = model.Entity<FactoryCarton>();
         c.ToTable("FACTORY_CARTON"); c.HasKey(x => x.Id); c.Property(x => x.Code).HasMaxLength(120); c.HasIndex(x => x.Code).IsUnique();
+        c.Property(x => x.IsSupplemental).HasDefaultValue(false);
         c.HasOne<FactoryPallet>().WithMany().HasForeignKey(x => x.PalletId).OnDelete(DeleteBehavior.Restrict);
         var u = model.Entity<FactoryProductUnit>();
         u.ToTable("FACTORY_PRODUCT_UNIT"); u.HasKey(x => x.Id); u.Property(x => x.Code).HasMaxLength(160); u.HasIndex(x => x.Code).IsUnique();

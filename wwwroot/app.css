@@ -1593,27 +1593,144 @@ input[readonly] {
   .sidebar-menu .nav-submenu a { font-size: 11px; white-space: normal; }
   .nav-submenu { max-width: 174px; }
 }
-.schedule-browser { margin-top: 28px; padding-top: 20px; border-top: 1px solid #dce5e7; }
-.schedule-toolbar { flex-wrap: wrap; gap: 10px; }
-.schedule-month-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 0 0 16px; }
-.schedule-month-controls label { display: grid; gap: 5px; }
-.schedule-month-controls button { min-width: 42px; }
-.schedule-calendar table { width: 100%; min-width: 620px; table-layout: fixed; }
-.schedule-calendar td { padding: 0; vertical-align: top; border: 1px solid #dce5e7; }
-.schedule-calendar th { text-align: center; }
-.schedule-day { min-height: 84px; padding: 5px; display: grid; align-content: start; gap: 4px; }
-.schedule-day-number { justify-self: start; min-width: 32px; min-height: 32px; padding: 2px 5px; }
-.schedule-day-number[aria-current="date"] { background: #116b5c; border-color: #116b5c; color: #fff; }
-.schedule-entry {
-  display: grid;
-  gap: 2px;
-  width: 100%;
-  padding: 5px 6px;
-  background: #eaf7f3;
-  border-color: #c4e3da;
-  color: #11483e;
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
+
+.stats-scope {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 16px;
 }
-.schedule-entry span { font-size: 11px; line-height: 1.35; }
+#standards-status,
+#line-sku-dialog .confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#line-sku-dialog .confirm-actions {
+  justify-content: flex-end;
+}
+#standards-status .error,
+#line-sku-notice,
+#trace-result .error,
+#packaging-specs-table .error,
+#dispatch-detail-content .error {
+  color: #982f27;
+}
+#packaging-notice:not(:empty),
+#line-sku-notice:not(:empty),
+#standards-status:not([hidden]) {
+  margin-bottom: 12px;
+}
+.line-sku-dialog .dialog-header {
+  align-items: center;
+  margin-bottom: 12px;
+}
+.line-sku-dialog table code {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.line-sku-dialog .line-dialog-toolbar input {
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  #line-sku-dialog .line-dialog-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #rule-sku-search {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  #line-sku-dialog .table-checkbox {
+    width: 24px;
+    height: 24px;
+  }
+  #rule-skus-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #rule-skus-table tbody tr {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    border-bottom: 1px solid #d7e3e4;
+    padding: 6px 0;
+  }
+  #rule-skus-table td {
+    border: none;
+    padding: 4px 8px;
+    overflow-wrap: anywhere;
+  }
+  #rule-skus-table td:first-child {
+    grid-row: 1 / 4;
+    align-self: center;
+  }
+  #rule-skus-table td code {
+    font-weight: bold;
+  }
+  #rule-skus-table td:last-child {
+    color: #516670;
+  }
+  #packaging-spec-form {
+    grid-template-columns: 1fr;
+  }
+  #packaging-spec-form .wide {
+    grid-column: 1;
+    min-width: 0;
+  }
+}
+
+/* Ghi nhận một lô từ lịch ngày hoặc từ lịch sử sản xuất. */
+.button.production-start, .button.production-start:hover { color: white; background: #087d69; border-color: #087d69; }
+#schedule-production-dialog { width: min(650px, 96vw); padding: 20px 24px; max-height: 94dvh; }
+#schedule-production-dialog .dialog-header { top: -20px; padding: 10px 0; align-items: center; }
+#schedule-production-dialog h2 { margin: 4px 0; font-size: 21px; }
+#production-context { padding: 14px 0 0; overflow-wrap: anywhere; }
+#production-product { font-size: 16px; }
+#production-progress { color: #48646d; margin-top: 6px; line-height: 1.5; }
+#production-form .fields, #supplement-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+#production-form label, #production-form input, #production-form select { min-width: 0; }
+#production-form .fields label { gap: 5px; }
+#production-form small { font-weight: 400; font-size: 12px; line-height: 1.4; }
+#production-timing { color: #914800; font-size: 13px; margin: 10px 0; }
+.production-count-heading, .production-count-entry, #supplement-only-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.production-count-heading { justify-content: space-between; flex-wrap: wrap; margin: 14px 0 7px; }
+.production-count-heading label { font-size: 15px; }
+#production-remaining { color: #476572; font-size: 13px; }
+#production-carton-count { font-size: 20px; font-weight: 700; padding-block: 9px; }
+#production-fill { flex-shrink: 0; font-weight: 600; padding-inline: 10px; }
+#supplement-only-field { flex-direction: row; margin-top: 12px; cursor: pointer; width: fit-content; }
+#supplement-only { width: 17px; height: 17px; margin: 0; accent-color: #087d69; }
+.production-summary { margin-top: 14px; padding: 12px 14px; line-height: 1.6; background: #e8f7f3; color: #075b50; border-radius: 9px; }
+.production-summary:has(#production-total:empty) { display: none; }
+#supplement-fields { background: #fff8e9; padding: 14px; color: #754307; border-radius: 9px; }
+#supplement-hint { grid-column: 1 / -1; }
+#production-error:not(:empty) { margin-top: 12px; }
+#production-form .form-footer { margin-top: 14px; padding-top: 0; border: 0; }
+#production-form .form-footer button { padding-block: 12px; }
+#production-form button:disabled { cursor: not-allowed; }
+#production-context:not([hidden]) + #production-form .form-footer { display: block; }
+#production-context:not([hidden]) + #production-form #btn-simulate-production { width: 100%; }
+#production-context:not([hidden]) + #production-form #packaging-spec-hint { display: none; }
+@media (max-width: 570px) {
+  #schedule-production-dialog { padding: 12px; }
+  #schedule-production-dialog .dialog-header { top: -12px; gap: 8px; }
+  #schedule-production-dialog h2 { font-size: 18px; }
+  #production-form .fields { gap: 10px; }
+  #production-form .wide { grid-column: 1 / -1; }
+  #production-form .fields input, #production-form .fields select { padding-inline: 5px; }
+  #supplement-fields { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  #production-fill { font-size: 13px; }
+  #production-history .row-actions { flex-wrap: wrap; }
+}

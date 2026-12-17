@@ -2,6 +2,24 @@
 
 Project tự build/publish, không có ProjectReference hoặc source-link đến FSCM. Giao diện và API nhà máy được phục vụ cùng một domain/process. Chỉ kết nối DB `fscm_traceability`; không có connection string DB kho. Hai ứng dụng tích hợp bằng HTTP.
 
+## Ghi nhận sản lượng theo lịch ngày
+
+Trang chủ mở **Lịch sản xuất** khi trực tuyến. Chọn **Ngày**, tìm SKU và bấm **Ghi nhận lô**. Ngày sản xuất mặc định là ngày thực tế tại Việt Nam. Nếu sản xuất sớm hoặc trễ, lô vẫn liên kết với ngày kế hoạch đã chọn. Màn **Lô đã sản xuất** (`/production`) hiển thị 100 lô gần nhất, chi tiết mã, in QR và **Tạo lô thủ công**. Luồng thủ công vẫn dùng được với danh mục ngoại tuyến.
+
+- Lịch 120 thùng đã làm 100, nhập 25 sẽ cấp mã cho **một lô** gồm 20 thùng theo lịch và 5 thùng bổ sung. Đánh dấu **Toàn bộ lô này là hàng bổ sung** để giữ nguyên phần còn thiếu. Khi đã đủ lịch, chọn **Sản xuất bổ sung**.
+- Chọn lý do bù hàng thiếu, hỏng hoặc sản xuất dự phòng. Có thể kèm mã kho hoặc số biên bản. Đây là thông tin tra cứu. Phiếu xuất bù vẫn cần biên bản nhận đủ điều kiện từ FSCM và chỉ được xuất trong phạm vi còn thiếu. Hư hỏng phát sinh sau nhập kho cần được xử lý theo nghiệp vụ kho.
+- Phiếu xuất bù ưu tiên thùng bổ sung trong lô đã chọn. Phiếu thường ưu tiên thùng theo lịch. Chi tiết lô đánh dấu từng CID bổ sung. Việc cấp mã không tự điều chỉnh lịch, số nhận kho hay nguồn cung cam kết.
+- Mỗi lần tạo lô vẫn giới hạn 9.999 thùng và 50.000 sản phẩm. Nếu vượt khả năng cấp mã của một lô, chia thành nhiều lô.
+- Trước khi chạy bản này, áp dụng migration `20261217021241_TrackSupplementalCartons` theo hướng dẫn migration bên dưới. Các lô và mã cũ được giữ nguyên, mặc định có 0 thùng bổ sung.
+
+## Đồng bộ lịch sản xuất và nguồn cung
+
+Khi xem lịch hoặc đối soát nguồn cung, nhà máy gửi phiên bản đã biết tới `POST /api/v1/factory-traceability/production-schedules/changes`. FSCM trả 204 nếu lịch vẫn giữ nguyên. Khi có thay đổi, FSCM gửi các tháng cần thay thế và danh sách tháng đã thu hồi. Tháng có sản lượng bằng 0 vẫn có hiệu lực và được ưu tiên hơn kế hoạch năm.
+
+FSCM gọi `POST /api/integration/production-supply/changes` để lấy các nhóm tuần có thay đổi, bao gồm cả hàng đã nhận, nhận bổ sung và phân bổ đã hủy. Hai API dùng khóa tích hợp hiện có. Các đường GET cũ vẫn hoạt động khi triển khai lần lượt hai dịch vụ.
+
+Trên Azure App Service, nhà máy lưu bản đã xác minh dưới dạng mã hóa trong `HOME/data/fscm-sync`. Khi ứng dụng khởi động lại, nhà máy xác minh lại phiên bản với FSCM trước khi sử dụng. Nếu chưa có bản lưu hợp lệ thì cần tải dữ liệu ban đầu.
+
 ## Chạy local
 
 ```powershell
@@ -34,7 +52,11 @@ Mỗi lần bấm **Sản xuất & cấp mã** tạo một lô truy xuất với
 
 Master Data chỉ cấu hình `productId` và `unitsPerCarton`. API tạo lô nhận `factoryCode`, `productionLine`, `productId`, `productionDate`, `expirationDate`, `cartonCount`; không còn nhận số lô hoặc quy chuẩn thùng/lô. Giới hạn mỗi lần tạo vẫn là 9.999 thùng và 50.000 sản phẩm.
 
-Lịch sản xuất lưu `cartonCount` dự kiến trực tiếp. Migration `PlanProductionByCartonQuantity` chuyển tổng lượng lịch cũ sang trường này bằng số lô cũ nhân kích thước cũ; không xóa dữ liệu lịch sử. Chạy migration cùng bản API trước khi sử dụng giao diện mới.
+### Xem lịch sản xuất từ FSCM
+
+Trong **Sản xuất → Lịch sản xuất**, chọn ngày, tuần (thứ Hai đến Chủ nhật), tháng hoặc năm để xem số thùng đã duyệt. Chọn một ngày trên lịch để xem từng SKU, kho nhận và ngày dự kiến xuất hàng, sẵn sàng tại kho. Nút **Theo SKU và kho** hiển thị kế hoạch và thực tế của cả kỳ. SKU thiếu quy chuẩn đóng gói vẫn xuất hiện trên lịch và cần được cấu hình trong Master Data trước khi tạo lô.
+
+Triển khai API FSCM trước, sau đó chạy migration `20261214063732_LinkFscmMasterPlans` của nhà máy. Giao diện và API nhà máy chỉ cho xem lịch. Mọi thao tác lập lịch, điều chỉnh và phê duyệt thực hiện trong FSCM.
 
 ### Đồng bộ danh mục SKU và sản xuất khi mất kết nối
 
@@ -123,16 +145,20 @@ The active production simulator, receipt inspection protocol, database migration
 
 The repository contains only the active root application; deployment builds from this directory.
 
-## Versioned production distribution planning
+## Published production schedules
 
-`POST /api/production-schedules` saves a draft total for a SKU/period. `distributions` is an array of `{id,destinationWarehouseId,quantity,plannedDispatchDate,readyAtWarehouseDate}`; new rows may use the empty GUID to receive a server identity. Assigned cartons must not exceed `cartonCount`. Omitted distributions retain the legacy single-destination request format. New no-destination schedules remain Draft. Existing published schedules require `expectedVersion` on edit and become PendingChanges; their released supply remains unchanged.
+Traceability reads `GET /api/v1/factory-traceability/production-schedules/active` using the shared service key. Viewing schedules, looking up released plans, creating a batch online or checking delivery supply refreshes the projection in the factory database. The public factory schedule routes only accept GET. During offline production the latest local release remains available for automatic batch linkage.
 
-Publish with `POST /api/production-schedules/{id}/publish`, or cancel with `POST /api/production-schedules/{id}/cancel`, body `{ "expectedVersion": 1 }`. Both require the currently returned version; stale or duplicate publication returns 409. Versions advance with mutations; `publishedVersion` identifies the released revision. Cancellation and removed distributions remain as zero-capacity tombstones. The legacy DELETE route now cancels and requires `?expectedVersion=N`; schedules with production history are never physically deleted.
+The response contains `months` (first day of each covered month) and `lines` (positive scheduled quantities). Each line carries `scheduleId` for its day/SKU, `distributionId` for the warehouse allocation, `plannedDispatchDate` and `readyAtWarehouseDate`. Each ID is stable across revisions. The factory requests the feed using `X-Traceability-Key` with the existing shared integration key.
+
+The feed lists every covered month, including months with no demand, and positive daily quantities by SKU and warehouse. A revised release reuses the matching day/SKU ID to preserve existing batch links. Disappearing releases or warehouse allocations retain cancelled records with zero available quantity. A legacy weekly, monthly or annual release overlapping a covered month is retired as a whole to prevent duplicate supply. Unrelated legacy commitments remain available for reconciliation.
 
 The integration-authenticated `GET /api/integration/production-supply?from=2026-12-12` returns `{id,productId,destinationWarehouseId,quantity,readyAtWarehouseDate,planId,version,status,plannedQuantity,receivedQuantity}`. `id` is the stable distribution identity, `version` is the released revision, and `quantity` is distributed cartons minus physically received cartons, clamped at zero. The feed deliberately retains past, zero and Cancelled rows regardless of `from` so consumers can reconcile safely. Accepted and physically quarantined cartons count as received; missing cartons count only after a receipt supplement acknowledges their physical arrival. Production alone does not reduce the forecast. Receipts for the same warehouse are apportioned to active distributions by ready date and ID, then cancellation metadata, without subtracting a receipt twice.
 
-Batch simulation accepts optional `productionScheduleId` for early or delayed execution. Otherwise the unique released day/SKU schedule is linked automatically; ad-hoc production remains valid when none exists. Linked production cannot exceed the released total, including while a larger draft awaits publication. The production form offers released plans via `GET /api/production-schedules/available?productId={id}`. Calendar/list responses include draft and released rows, lifecycle versions, actual produced/dispatched/received totals and `actualDistributions` for warehouse reconciliation. Published revisions never edit issued cartons or receipt evidence.
+Batch simulation accepts an optional `productionScheduleId` for early or delayed execution. Otherwise the unique released day/SKU schedule is linked automatically. Ad-hoc production remains valid when none exists. The optional `includeCompleted=true` parameter on `GET /api/production-schedules/available?productId={id}` includes completed plans. The daily calendar supplies the local schedule ID and published version. Revisions preserve existing cartons and receipt evidence.
+
+For a linked lot the form sends `expectedPublishedVersion` and `supplementalCartonCount`, including zero. Only the planned portion counts toward the released total. The extra portion must be the exact overflow or the entire lot and requires `supplementReason` (`replacement` or `reserve`). Optional `supplementReference` accepts up to 120 characters. Reload the schedule if the version or split conflicts. The schedule exposes `producedQuantity` for planned cartons and `supplementalQuantity` for additional cartons. Sum both for actual output. `remainingQuantity` sums positive shortfalls per release so that surplus on one day cannot cover another day.
 
 Migration `VersionProductionDistributionPlans` preserves a legacy one-warehouse source ID equal to its schedule ID. Existing destination schedules become Published and no-destination schedules become Draft. It adds lineage for historic batches matching the unique published day/SKU schedule while preserving their issued identities and receipt records.
 
-Validation: `node --test tests/*.test.cjs`; set `FSCM_FACTORY_TEST_POSTGRES` to a disposable local PostgreSQL cluster and run `dotnet test tests/FSCM.Traceability.Tests.csproj`. Integration tests create/drop unique databases and exercise multiple warehouses, pending revisions, cancellation, partial/quarantined/missing and supplemental receipts, receipt apportioning, released-capacity limits, concurrent publication and legacy migration.
+Validation: `node --test tests/*.test.cjs`; set `FSCM_FACTORY_TEST_POSTGRES` to a disposable local PostgreSQL cluster and run `dotnet test tests/FSCM.Traceability.Tests.csproj`. Integration tests create/drop unique databases and exercise multiple warehouses, revisions, cancellation, partial/quarantined/missing and supplemental receipts, receipt apportioning, released-capacity limits, concurrent synchronization and legacy migration.

@@ -22,6 +22,39 @@ public sealed class VariableLotQuantityTests
             """{"productId":"11111111-1111-1111-1111-111111111111","unitsPerCarton":12,"cartonsPerBatch":20}""", Json));
     }
 
+    [Fact]
+    public void Legacy_replays_keep_the_same_request_hash_input()
+    {
+        var actor = Guid.NewGuid();
+        var date = new DateOnly(2026, 12, 17);
+        var data = new SimulateProductionRequest("F01", "A", Guid.NewGuid(), date, date.AddDays(30), 5);
+        var legacy = new { data.FactoryCode, data.ProductionLine, data.ProductId, data.ProductionDate,
+            data.ExpirationDate, data.CartonCount, data.ProductionScheduleId };
+        Assert.Equal(JsonSerializer.Serialize(new { actor, data = legacy }), JsonSerializer.Serialize(new { actor, data }));
+    }
+
+    [Fact]
+    public void Supplemental_quantity_and_reason_must_be_consistent()
+    {
+        var today = new DateOnly(2026, 12, 17);
+        var request = new SimulateProductionRequest("F01", "A", Guid.NewGuid(), today, today.AddDays(30), 25,
+            Guid.NewGuid(), 5, "replacement", "PNK-01", 1);
+        ProductionService.Validate(request, today);
+        foreach (var invalid in new[]
+        {
+            request with { SupplementalCartonCount = -1 },
+            request with { SupplementalCartonCount = 26 },
+            request with { SupplementalCartonCount = 0 },
+            request with { SupplementReason = null },
+            request with { SupplementReason = "other" },
+            request with { SupplementReference = "<b>PNK</b>" },
+            request with { SupplementReference = "A\nB" },
+            request with { SupplementReference = new string('a', 121) },
+            request with { CartonCount = 10000 }
+        })
+            Assert.Equal(400, Assert.Throws<FactoryException>(() => ProductionService.Validate(invalid, today)).Status);
+    }
+
     [PostgresFact]
     public async Task Units_only_packaging_creates_one_lot_with_exact_cartons_and_preserves_replay_and_limits()
     {
@@ -47,6 +80,8 @@ public sealed class VariableLotQuantityTests
             await Assert.ThrowsAsync<FactoryException>(() => service.SimulateAsync(request with { CartonCount = 26 }, "first", actor, "test", ct));
             await Assert.ThrowsAsync<FactoryException>(() => service.SimulateAsync(request with { CartonCount = 0 }, "zero", actor, "test", ct));
             await Assert.ThrowsAsync<FactoryException>(() => service.SimulateAsync(request with { CartonCount = 5000 }, "large", actor, "test", ct));
+            await Assert.ThrowsAsync<FactoryException>(() => service.SimulateAsync(
+                request with { SupplementalCartonCount = 25, SupplementReason = "reserve" }, "no-plan", actor, "test", ct));
             await service.UpsertPackagingSpecAsync(new(gateway.Product.Id, 24), actor, "test", ct);
             var next = await service.SimulateAsync(request with { CartonCount = 5 }, "second", actor, "test", ct);
             Assert.NotEqual(id, next);
@@ -54,12 +89,6 @@ public sealed class VariableLotQuantityTests
             Assert.Equal(30, await db.Set<FactoryCarton>().CountAsync());
             Assert.Equal(420, await db.Set<FactoryProductUnit>().CountAsync());
             Assert.Equal(12, (await db.Set<FactoryProductionBatch>().SingleAsync(x => x.Id == id)).UnitsPerCarton);
-            await service.SaveScheduleAsync(new("day", today, gateway.Product.Id, 605), actor, "test", ct);
-            db.ChangeTracker.Clear();
-            Assert.Equal(605, Assert.Single(await service.SchedulesAsync("day", today, ct)).CartonCount);
-            await service.SaveScheduleAsync(new("day", today, gateway.Product.Id, 25), actor, "test", ct);
-            db.ChangeTracker.Clear();
-            Assert.Equal(25, Assert.Single(await service.SchedulesAsync("day", today, ct)).CartonCount);
         }
         finally { await db.Database.EnsureDeletedAsync(); }
     }
@@ -110,6 +139,7 @@ public class ProductionGateway : DispatchProxy
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
     {
         nameof(IFscmGateway.ProductAsync) => Task.FromResult(Product),
+        nameof(IFscmGateway.ActiveProductionSchedulesAsync) => Task.FromResult(new PublishedSchedule([], [])),
         _ => throw new InvalidOperationException("Unexpected FSCM call: " + method?.Name)
     };
 }

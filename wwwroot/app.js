@@ -1,13 +1,13 @@
 const $ = id => document.getElementById(id);
 const pagePath = location.pathname === '/master-data' && location.hash === '#factory-transport'
   ? '/master-data/transport' : location.pathname;
-const page = ({
+let page = ({
   '/production': 'production', '/production-schedules': 'production-schedules', '/issuance': 'issuance',
   '/traceability': 'traceability', '/master-data': 'master-data', '/master-data/transport': 'master-transport',
   '/master-data/synchronization': 'master-sync', '/reports': 'reports'
 })[pagePath] || 'production';
 const pageTitles = {
-  production: 'Điều hành traceability', 'production-schedules': 'Lập lịch sản xuất', issuance: 'Phát hành đến kho',
+  production: 'Lô đã sản xuất', 'production-schedules': 'Lịch sản xuất', issuance: 'Phát hành đến kho',
   traceability: 'Truy xuất nguồn gốc', 'master-data': 'Cấu hình line và quy chuẩn sản xuất',
   'master-transport': 'Xe và tài xế', 'master-sync': 'Đồng bộ dữ liệu', reports: 'Báo cáo nhà máy'
 };
@@ -16,6 +16,8 @@ let batches = [], warehouses = [], catalogProducts = [], standards = { packaging
 let readyCartons = [], dispatchQuantities = new Map(), dispatchNotes = [], dispatchOperation;
 const DISPATCH_PAGE_SIZE = 10;
 let dispatchPage = 1, dispatchTotal = 0, dispatchRequest = 0;
+let dispatchDetailRequest = 0, traceRequest = 0, standardsRequest = 0;
+let standardsReady = false;
 let currentIssuanceSubtab = 'ready-pallets';
 let mapping = { level: 'cartons', pallet: '', carton: '', search: '', page: 1, pageSize: 50 };
 const status = { Packed: 'Sẵn sàng xuất', Dispatched: 'Đã xuất nhà máy', Received: 'Đã có kết quả nhận' };
@@ -40,6 +42,9 @@ function showPage() {
   if (page === 'issuance') setIssuanceSubtab(currentIssuanceSubtab);
 }
 function signedIn(user) {
+  if (pagePath === '/') page = user.offline || location.hash.startsWith('#batch=') ? 'production' : 'production-schedules';
+  if (page === 'production-schedules') loadProductionSchedules ??= createScheduleBoard();
+  else loadProductionSchedules = null;
   document.body.classList.add('signed-in');
   if ($('session-loading')) $('session-loading').hidden = true;
   if ($('login')) $('login').hidden = true;
@@ -56,6 +61,7 @@ async function api(path, method = 'GET', body, key) {
   if (response.status === 401) {
     document.body.classList.remove('signed-in');
     if ($('session-loading')) $('session-loading').hidden = true;
+    if ($('schedule-production-dialog').open) $('schedule-production-dialog').close();
     if ($('workspace')) $('workspace').hidden = true;
     if ($('login')) $('login').hidden = false;
     if ($('main-nav')) $('main-nav').hidden = true;
@@ -114,7 +120,14 @@ function datetime(value) {
     return d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
   } catch { return String(value).slice(0, 16).replace('T', ' '); }
 }
-function detail(label, value) { const p = el('p', label); p.append(el('b', value)); return p; }
+function detail(label, value) {
+  const p = el('p', label);
+  const field = el('b');
+  if (value instanceof Node) field.append(value);
+  else field.textContent = value ?? '—';
+  p.append(field);
+  return p;
+}
 function badge(statusKey) {
   const meta = dispatchStatusMap[statusKey] || { text: statusKey || '—', badge: 'badge-info' };
   return el('span', meta.text, 'badge ' + meta.badge);
@@ -141,14 +154,29 @@ function setIssuanceSubtab(tabName) {
 async function refresh() {
   batches = await api('/api/batches');
   if ($('stats')) {
-    $('stats').replaceChildren(...[['Lô sản xuất gần đây', batches.length], ['Thùng sản xuất', batches.reduce((n, b) => n + b.cartonCount, 0)], ['Sản phẩm đã đóng gói', batches.reduce((n, b) => n + b.unitCount, 0)]].map(([label, value]) => { const d = el('div', label, 'stat'); d.append(el('strong', value)); return d; }));
+    const scope = el('h2', batches.length ? `Trong ${batches.length} lô gần nhất` : 'Chưa có lô sản xuất', 'stats-scope');
+    $('stats').replaceChildren(scope, ...[['Lô sản xuất', batches.length], ['Thùng sản xuất', batches.reduce((n, b) => n + b.cartonCount, 0)], ['Sản phẩm đã đóng gói', batches.reduce((n, b) => n + b.unitCount, 0)]].map(([label, value]) => { const d = el('div', label, 'stat'); d.append(el('strong', value.toLocaleString('vi-VN'))); return d; }));
   }
-  if ($('batches')) {
+  if (page === 'production') {
+    $('production-history').replaceChildren(table(['Mã lô', 'SKU / line', 'Ngày sản xuất', 'Thực tế', 'Bổ sung', 'Thao tác'],
+      batches.map(({ batch, sku, cartonCount }) => [
+        code(batch.code), sku + ' · ' + batch.productionLine, date(batch.productionDate), cartonCount + ' thùng',
+        batch.supplementalCartonCount ? batch.supplementalCartonCount + ' · ' + supplementReasons[batch.supplementReason] : '—',
+        batchActions(batch.id)
+      ])));
+  }
+  if ($('batches') && page === 'issuance') {
     $('batches').replaceChildren(table(['Batch', 'SKU / line', 'NSX / HSD', 'Thùng / sản phẩm', 'Thao tác'], batches.map(b => [code(b.batch.code), b.sku + ' · ' + b.batch.productionLine, date(b.batch.productionDate) + ' / ' + date(b.batch.expirationDate), `${b.cartonCount} / ${b.unitCount}`, batchActions(b.batch.id)])));
   }
   if (selected && $('batch-dialog') && $('batch-dialog').open) await openBatch(selected, false);
-  try { await loadReadyCartons(); } catch {}
-  try { await loadDispatchNotes(); } catch {}
+  if (page === 'issuance') {
+    try { await loadReadyCartons(); } catch {}
+    try { await loadDispatchNotes(); } catch {}
+  }
+}
+
+function readyQuantity(row) {
+  return row.supplementalCartonCount ? row.cartonCount + ' (gồm ' + row.supplementalCartonCount + ' bổ sung)' : row.cartonCount;
 }
 
 async function loadReadyCartons() {
@@ -203,7 +231,7 @@ function renderReadyCartons() {
       dispatchQuantities.set(row.batchId, Number(quantity.value));
       updateDispatchQuantity();
     };
-    return [code(row.batchCode), row.sku + ' · ' + row.productName, date(row.productionDate) + ' / ' + date(row.expirationDate), row.cartonCount, quantity];
+    return [code(row.batchCode), row.sku + ' · ' + row.productName, date(row.productionDate) + ' / ' + date(row.expirationDate), readyQuantity(row), quantity];
   })));
   updateDispatchQuantity();
 }
@@ -247,7 +275,7 @@ function renderDispatchNotes() {
   } else $('dispatch-notes-table').replaceChildren(table(['Mã phiếu xuất', 'Thời gian xuất xưởng', 'Kho tiếp nhận', 'Xe / Tài xế', 'Số lượng', 'Trạng thái', 'Thao tác'], dispatchNotes.map(n => {
     const actions = el('div', null, 'row-actions');
     actions.append(
-      button('Xem chi tiết', () => openDispatchNote(n.id), 'btn-sm'),
+      dispatchDetailButton(n.id),
       link('In Phiếu (A4)', '/api/dispatches/' + encodeURIComponent(n.id) + '/print')
     );
     const transport = [n.vehicleNumber, n.driverName].filter(Boolean).join(' · ') || '—';
@@ -273,17 +301,43 @@ function renderDispatchNotes() {
   $('dispatch-notes-pager').replaceChildren(summary, controls);
 }
 
+function dispatchDetailButton(id, text = 'Xem chi tiết') {
+  const view = el('button', text, 'btn-sm');
+  view.type = 'button';
+  view.onclick = () => openDispatchNote(id);
+  return view;
+}
+
 async function openDispatchNote(id) {
-  if (!$('dispatch-dialog')) return;
+  const dialog = $('dispatch-dialog');
+  if (!dialog) return;
+  const request = ++dispatchDetailRequest;
+  const print = $('dispatch-print-btn');
+  print.hidden = true;
+  print.removeAttribute('href');
   $('dispatch-title').textContent = 'Đang tải thông tin phiếu xuất…';
-  $('dispatch-detail-content').replaceChildren();
-  if (!$('dispatch-dialog').open) $('dispatch-dialog').showModal();
+  const content = $('dispatch-detail-content');
+  content.replaceChildren();
+  if (!dialog.open) dialog.showModal();
+  try {
+    const data = await api('/api/dispatches/' + encodeURIComponent(id));
+    if (request !== dispatchDetailRequest || !dialog.open) return;
+    if (!data?.note?.id || data.note.id !== id) throw new Error('Dữ liệu trả về không khớp phiếu đã chọn.');
+    renderDispatchNote(data);
+    $('dispatch-title').textContent = data.note.code;
+    print.href = '/api/dispatches/' + encodeURIComponent(id) + '/print';
+    print.hidden = false;
+  } catch (error) {
+    if (request !== dispatchDetailRequest || !dialog.open) return;
+    $('dispatch-title').textContent = 'Không tải được phiếu xuất';
+    const message = el('p', error.message, 'error');
+    message.setAttribute('role', 'alert');
+    content.replaceChildren(message, dispatchDetailButton(id, 'Thử lại'));
+  }
+}
 
-  const data = await api('/api/dispatches/' + encodeURIComponent(id));
+function renderDispatchNote(data) {
   const n = data.note;
-  $('dispatch-title').textContent = n.code;
-  if ($('dispatch-print-btn')) $('dispatch-print-btn').href = '/api/dispatches/' + encodeURIComponent(n.id) + '/print';
-
   const grid = el('div', null, 'detail-grid');
   grid.append(
     detail('Kho nhận hàng', n.destinationWarehouseName),
@@ -315,7 +369,7 @@ async function openDispatchNote(id) {
   appendReceiptSupplements(content, data.pallets);
   const reconciliation = el('section', null, 'panel');
   content.append(reconciliation);
-  await showReplacementProgress(data, reconciliation);
+  void showReplacementProgress(data, reconciliation);
 }
 
 async function openDispatchPallet(palletCode) {
@@ -353,8 +407,7 @@ async function showReplacementProgress(data, section) {
     if (!rows.length) return;
     section.append(el('h3', 'Đối chiếu giao bù với kho'));
     if (data.note.originalDispatchId) {
-      section.append(button('Xem PXN gốc ' + overview.originalDispatchCode,
-        () => openDispatchNote(overview.originalDispatchId), 'btn-sm'));
+      section.append(dispatchDetailButton(overview.originalDispatchId, 'Xem PXN gốc ' + overview.originalDispatchCode));
     }
     for (const row of rows) {
       const group = el('div');
@@ -365,7 +418,7 @@ async function showReplacementProgress(data, section) {
       if (row.dispatches.length) {
         group.append(table(['PXN bù', 'Đã xuất (thùng)', 'Kho đã nhận (thùng)', 'PNK bổ sung'], row.dispatches.map(note => {
           const receipts = row.receipts.filter(receipt => note.palletCodes.includes(receipt.palletCode));
-          return [button(note.code, () => openDispatchNote(note.id), 'btn-sm'), String(note.cartonCount),
+          return [dispatchDetailButton(note.id, note.code), String(note.cartonCount),
             String(receipts.reduce((sum, receipt) => sum + receipt.receivedCodes.length, 0)),
             receipts.map(receipt => receipt.receiptCode).join(', ') || '—'];
         })));
@@ -392,10 +445,12 @@ async function showReplacementForm(note, row, originalPallet, group) {
     return;
   }
   const quantities = new Map();
+  if (candidates.some(item => item.supplementalCartonCount))
+    form.append(el('p', 'Khi xuất bù, hệ thống lấy thùng bổ sung trước trong từng lô đã chọn.', 'muted'));
   form.append(table(['Lô bù', 'Thùng sẵn sàng', 'Thùng xuất bù'], candidates.map(item => {
     const quantity = cartonQuantityInput(Math.min(item.cartonCount, row.availableToDispatch), 0, 'Số thùng bù của ' + item.batchCode);
     quantities.set(item.batchId, quantity);
-    return [code(item.batchCode), item.cartonCount, quantity];
+    return [code(item.batchCode), readyQuantity(item), quantity];
   })));
   let operation;
   const transportFields = factoryTransport.fields();
@@ -476,6 +531,12 @@ function renderBatch() {
   info.append(detail('SKU / sản phẩm', view.sku + ' · ' + view.productName), detail('Nhà máy / line', view.batch.factoryCode + ' · ' + view.batch.productionLine),
     detail('NSX / HSD', date(view.batch.productionDate) + ' / ' + date(view.batch.expirationDate)),
     detail('Tổng mã đã cấp', `${view.cartonCount} thùng · ${view.unitCount} sản phẩm`), detail('Đóng gói', view.batch.unitsPerCarton + ' sản phẩm/carton'));
+  if (view.batch.supplementalCartonCount) {
+    const extra = view.batch.supplementalCartonCount;
+    info.append(detail('Phân bổ sản lượng', (view.cartonCount - extra) + ' thùng theo lịch · ' + extra + ' thùng bổ sung'),
+      detail('Lý do bổ sung', supplementReasons[view.batch.supplementReason]));
+    if (view.batch.supplementReference) info.append(detail('Tham chiếu', view.batch.supplementReference));
+  }
   if (view.batch.offlineSkuSyncedAt)
     info.append(detail('Danh mục SKU dùng khi tạo lô', 'Bản đồng bộ lúc ' + datetime(view.batch.offlineSkuSyncedAt)));
   const labels = el('div', null, 'row-actions label-actions');
@@ -530,7 +591,10 @@ async function loadMapping() {
   $('mapping-scope').textContent = [batchView.batch.code, mapping.pallet].filter(Boolean).join(' → ');
   $('mapping-results').replaceChildren(table(['Carton', 'Serial sản phẩm', 'QR'], result.items.map(row => {
     const actions = el('div', null, 'row-actions'); actions.append(link('In QR sản phẩm', '/api/cartons/' + encodeURIComponent(row.cartonCode) + '/unit-labels'));
-    return [code(row.cartonCode), button(`Hiện các serial (${row.unitsInCarton})`, () => openSerials('', row.cartonCode)), actions];
+    const carton = el('div', null, 'row-actions');
+    carton.append(code(row.cartonCode));
+    if (row.isSupplemental) carton.append(el('span', 'Bổ sung', 'pill'));
+    return [carton, button(`Hiện các serial (${row.unitsInCarton})`, () => openSerials('', row.cartonCode)), actions];
   })));
   const pages = Math.max(1, Math.ceil(result.totalCount / result.pageSize)), summary = el('span', `${result.totalCount} carton · Trang ${result.page}/${pages}`), controls = el('div', null, 'pager-buttons');
   const previous = button('Trang trước', async () => { mapping.page--; await loadMapping(); }); previous.disabled = result.page <= 1;
@@ -617,6 +681,7 @@ function setProductionSku(productId) {
   if (!$('products')) return;
   const line = $('production-line')?.value || 'A';
   const found = getAllowedSkusForLine(line).find(p => p.id === productId);
+  if ($('products').value !== (found?.id || '')) resetSupplement();
   $('products').value = found ? found.id : '';
   if ($('production-sku-display')) {
     $('production-sku-display').textContent = found
@@ -650,14 +715,23 @@ function openSkuPicker(target) {
   $('sku-picker-search')?.focus();
 }
 
+function filterSkus(products, search) {
+  const fold = value => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  const term = fold(search.trim());
+  return products.filter(p => !term || fold(p.sku).includes(term) || fold(p.name).includes(term));
+}
+
+function filteredRuleSkus() {
+  return filterSkus(catalogProducts.filter(p => p.status === 'Published'), $('rule-sku-search').value);
+}
+
 function renderSkuPickerTable() {
   if (!$('sku-picker-table')) return;
-  const term = ($('sku-picker-search')?.value || '').trim().toLowerCase();
   const line = $('production-line')?.value || 'A';
   const source = skuPickerTarget === 'production'
     ? getAllowedSkusForLine(line)
     : catalogProducts.filter(p => p.status === 'Published');
-  const filtered = source.filter(p => !term || p.sku.toLowerCase().includes(term) || p.name.toLowerCase().includes(term));
+  const filtered = filterSkus(source, $('sku-picker-search').value);
   if ($('sku-picker-scope')) {
     $('sku-picker-scope').textContent = skuPickerTarget === 'production'
       ? (source.length ? `Line ${line} · ${filtered.length} SKU có quy chuẩn đóng gói` : `Line ${line} chưa có SKU phù hợp. Kiểm tra quy chuẩn đóng gói và cấu hình SKU theo Line trong Master Data.`)
@@ -691,25 +765,27 @@ function applyPackagingSpecForSelectedSku() {
 }
 
 function openLineSkuDialog(line) {
+  if (!standardsReady) return;
+  $('line-sku-notice').textContent = '';
   editingRuleLine = line;
   ruleDraftIds = new Set(standards.lineRules.filter(r => r.productionLine === line).map(r => r.productId));
   if ($('line-sku-dialog-title')) $('line-sku-dialog-title').textContent = `Chọn SKU cho Line ${line}`;
   if ($('rule-sku-search')) $('rule-sku-search').value = '';
   renderRuleSkusTable();
   $('line-sku-dialog')?.showModal();
+  $('rule-sku-search').focus();
 }
 
 function renderRuleSkusTable() {
   if (!$('rule-skus-table')) return;
-  const term = ($('rule-sku-search')?.value || '').trim().toLowerCase();
-  const published = catalogProducts.filter(p => p.status === 'Published')
-    .filter(p => !term || p.sku.toLowerCase().includes(term) || p.name.toLowerCase().includes(term));
+  const published = filteredRuleSkus();
   if ($('rule-selected-count')) $('rule-selected-count').textContent = `Đang chọn ${ruleDraftIds.size} SKU cho Line ${editingRuleLine}`;
   $('rule-skus-table').replaceChildren(table(['Chọn', 'Mã SKU', 'Tên sản phẩm', 'Quy chuẩn đóng gói'], published.map(p => {
     const cb = el('input');
     cb.type = 'checkbox';
     cb.className = 'table-checkbox';
     cb.value = p.id;
+    cb.setAttribute('aria-label', `Chọn ${p.sku} · ${p.name}`);
     cb.checked = ruleDraftIds.has(p.id);
     cb.onchange = () => {
       if (cb.checked) ruleDraftIds.add(p.id);
@@ -732,11 +808,29 @@ function renderStandardsDialog() {
       editBtn.onclick = () => { setSpecSku(s.productId); $('spec-units').value = s.unitsPerCarton; };
       const delBtn = el('button', 'Xóa', 'btn-sm');
       delBtn.type = 'button';
-      delBtn.onclick = () => run(async () => {
-        await api(`/api/standards/packaging/${s.productId}`, 'DELETE');
-        await reloadStandards();
-        notice(`Đã xóa quy chuẩn đóng gói của ${s.sku}.`);
-      });
+      delBtn.onclick = async () => {
+        if (busy || !standardsReady || !await confirmAction({
+          title: 'Xóa quy chuẩn đóng gói?',
+          message: 'SKU này sẽ không thể sản xuất cho đến khi được cấu hình lại.',
+          facts: [['SKU', `${s.sku} · ${s.productName}`], ['Quy cách', `${s.unitsPerCarton} sản phẩm/thùng`]],
+          confirmLabel: 'Xóa quy chuẩn'
+        })) return;
+        return run(async () => {
+          const message = $('packaging-notice');
+          message.textContent = '';
+          try {
+            await api(`/api/standards/packaging/${s.productId}`, 'DELETE');
+          } catch (error) {
+            const warning = el('span', `Không xóa được quy chuẩn ${s.sku}. ${error.message}`, 'error');
+            warning.setAttribute('role', 'alert');
+            actions.replaceChildren(editBtn, delBtn, warning);
+            return;
+          }
+          if ($('spec-product').value === s.productId) setSpecSku('');
+          message.textContent = `Đã xóa quy chuẩn đóng gói của ${s.sku}.`;
+          await loadProductStandards();
+        });
+      };
       actions.append(editBtn, delBtn);
       return [code(s.sku), s.productName, s.unitsPerCarton, actions];
     })));
@@ -752,23 +846,42 @@ function renderStandardsDialog() {
   }
 }
 
-async function reloadStandards() {
-  standards = await api('/api/standards');
-  renderSkuOptionsForLine();
-  renderStandardsDialog();
-  renderScheduleSkuOptions();
+function setStandardsReady(ready) {
+  standardsReady = ready;
+  for (const id of ['btn-pick-production-sku', 'btn-pick-spec-sku', 'save-packaging', 'btn-save-line-skus']) {
+    $(id).disabled = !ready;
+  }
 }
 
 async function loadProductStandards() {
-  const [products, std] = await Promise.all([
-    api('/api/catalog/products'),
-    api('/api/standards').catch(() => ({ packagingSpecs: [], lineRules: [] }))
-  ]);
-  catalogProducts = products;
-  standards = std || { packagingSpecs: [], lineRules: [] };
-  renderSkuOptionsForLine();
-  renderStandardsDialog();
-  renderScheduleSkuOptions();
+  const request = ++standardsRequest;
+  const status = $('standards-status');
+  setStandardsReady(false);
+  $('line-rules-summary').replaceChildren();
+  $('packaging-specs-table').replaceChildren();
+  status.hidden = !['master-data', 'production'].includes(page);
+  status.textContent = 'Đang tải quy chuẩn sản xuất…';
+  try {
+    const [products, std] = await Promise.all([api('/api/catalog/products'), api('/api/standards')]);
+    if (request !== standardsRequest) return;
+    if (!Array.isArray(products) || !Array.isArray(std?.packagingSpecs) || !Array.isArray(std?.lineRules)) {
+      throw new Error('Dữ liệu quy chuẩn không đầy đủ.');
+    }
+    catalogProducts = products;
+    standards = std;
+    renderSkuOptionsForLine();
+    if (page === 'master-data') renderStandardsDialog();
+    setStandardsReady(true);
+    status.hidden = true;
+  } catch (error) {
+    if (request !== standardsRequest) return;
+    standards = { packagingSpecs: [], lineRules: [] };
+    setProductionSku('');
+    const retry = el('button', 'Thử lại');
+    retry.type = 'button';
+    retry.onclick = loadProductStandards;
+    status.replaceChildren(el('span', `Không tải được quy chuẩn sản xuất. ${error.message}`, 'error'), retry);
+  }
 }
 
 async function loadCatalog() {
@@ -788,30 +901,6 @@ async function loadCatalog() {
   }
 }
 
-let productionPlanProduct = null;
-let productionPlanLoad = 0;
-async function loadProductionPlanOptions() {
-  if (page !== 'production') return;
-  const productId = $('products').value;
-  if (productionPlanProduct === productId) return;
-  const token = ++productionPlanLoad;
-  productionPlanProduct = productId;
-  const select = $('production-plan');
-  select.replaceChildren(new Option('Tự liên kết kế hoạch trong ngày', ''));
-  if (!productId) return;
-  try {
-    const rows = await api('/api/production-schedules/available?productId=' + productId);
-    if (token !== productionPlanLoad) return;
-    select.append(...rows.map(row => new Option(row.sku + ' · ' + schedulePeriods[row.period] + ' ' + date(row.startDate)
-      + ' · ' + Math.max(0, row.publishedCartonCount - row.producedQuantity) + ' thùng còn lại · v' + row.publishedVersion, row.id)));
-    $('production-plan-hint').textContent = 'Chọn kế hoạch khi sản xuất sớm hoặc trễ. Bỏ trống để tự liên kết kế hoạch đúng ngày.';
-  } catch (error) {
-    if (token !== productionPlanLoad) return;
-    productionPlanProduct = null;
-    $('production-plan-hint').textContent = error.message;
-  }
-}
-
 function updateProductionExpiry() {
   const input = $('production-expiry');
   if (!input) return;
@@ -827,29 +916,10 @@ function updateProductionExpiry() {
   $('production-expiry-hint').textContent = product && !hasDateOnlyShelfLife
     ? (product.shelfLifeHours > 0 ? 'SKU này cần giờ sản xuất để tính HSD.' : 'SKU chưa có thời hạn sử dụng chuẩn trong FSCM.')
     : 'Tự tính theo thời hạn chuẩn của SKU trong FSCM.';
-  $('btn-simulate-production').disabled = !input.value;
+  $('btn-simulate-production').disabled = !input.value || stalePlan || loadingPlans;
 }
 
-function total() {
-  if (!$('production-form') || !$('production-total')) return;
-  if (!$('products')?.value) {
-    $('production-total').textContent = '';
-    return;
-  }
-  const unitsPerCarton = Number($('units-per-carton').value);
-  const cartons = Number($('production-carton-count').value);
-  if (![unitsPerCarton, cartons].every(value => Number.isInteger(value) && value > 0)) {
-    $('production-total').textContent = '';
-    return;
-  }
-  $('production-total').textContent = '1 lô · ' + cartons + ' thùng · ' + cartons * unitsPerCarton + ' sản phẩm';
-}
-if ($('production-date')) $('production-date').value = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
-if ($('production-form')) {
-  $('production-form').oninput = () => { updateProductionExpiry(); total(); };
-  renderSkuOptionsForLine();
-}
-if ($('production-line')) $('production-line').onchange = () => { renderSkuOptionsForLine(); };
+initProductionForm();
 if ($('btn-pick-production-sku')) $('btn-pick-production-sku').onclick = () => openSkuPicker('production');
 if ($('btn-pick-spec-sku')) $('btn-pick-spec-sku').onclick = () => openSkuPicker('spec');
 if ($('close-sku-picker')) $('close-sku-picker').onclick = () => $('sku-picker-dialog')?.close();
@@ -858,36 +928,48 @@ if ($('close-line-sku-dialog')) $('close-line-sku-dialog').onclick = () => $('li
 if ($('cancel-line-sku-dialog')) $('cancel-line-sku-dialog').onclick = () => $('line-sku-dialog')?.close();
 if ($('rule-sku-search')) $('rule-sku-search').oninput = () => renderRuleSkusTable();
 if ($('btn-rule-select-all')) $('btn-rule-select-all').onclick = () => {
-  const term = ($('rule-sku-search')?.value || '').trim().toLowerCase();
-  catalogProducts.filter(p => p.status === 'Published')
-    .filter(p => !term || p.sku.toLowerCase().includes(term) || p.name.toLowerCase().includes(term))
-    .forEach(p => ruleDraftIds.add(p.id));
+  filteredRuleSkus().forEach(p => ruleDraftIds.add(p.id));
   renderRuleSkusTable();
 };
 if ($('btn-rule-deselect-all')) $('btn-rule-deselect-all').onclick = () => {
-  const term = ($('rule-sku-search')?.value || '').trim().toLowerCase();
-  catalogProducts.filter(p => p.status === 'Published')
-    .filter(p => !term || p.sku.toLowerCase().includes(term) || p.name.toLowerCase().includes(term))
-    .forEach(p => ruleDraftIds.delete(p.id));
+  filteredRuleSkus().forEach(p => ruleDraftIds.delete(p.id));
   renderRuleSkusTable();
 };
-if ($('btn-save-line-skus')) $('btn-save-line-skus').onclick = () => {
-  run(async () => {
-    await api('/api/standards/line-skus', 'POST', { productionLine: editingRuleLine, productIds: [...ruleDraftIds] });
-    $('line-sku-dialog')?.close();
-    await reloadStandards();
-    notice(`Đã lưu ${ruleDraftIds.size} SKU cho Line ${editingRuleLine}.`);
+if ($('btn-save-line-skus')) $('btn-save-line-skus').onclick = async () => {
+  const dialog = $('line-sku-dialog');
+  if (busy || !standardsReady || !dialog.open) return;
+  const productionLine = editingRuleLine;
+  const productIds = [...ruleDraftIds];
+  if (!productIds.length && !await confirmAction({
+    title: `Bỏ giới hạn SKU cho Line ${productionLine}?`,
+    message: `Toàn bộ danh sách SKU của Line ${productionLine} sẽ bị xóa. Line này sẽ được phép sản xuất tất cả SKU đã phát hành có quy chuẩn đóng gói.`,
+    confirmLabel: 'Bỏ giới hạn SKU'
+  })) return;
+  return run(async () => {
+    $('line-sku-notice').textContent = '';
+    try {
+      await api('/api/standards/line-skus', 'POST', { productionLine, productIds });
+    } catch (error) {
+      $('line-sku-notice').textContent = error.message;
+      notice(error.message, true);
+      return;
+    }
+    dialog.close();
+    await loadProductStandards();
+    notice(productIds.length ? `Đã lưu ${productIds.length} SKU cho Line ${productionLine}.` : `Đã bỏ giới hạn SKU cho Line ${productionLine}.`);
   });
 };
 if ($('packaging-spec-form')) $('packaging-spec-form').onsubmit = e => {
   e.preventDefault();
+  if (!standardsReady) return;
   if (!$('spec-product')?.value) { notice('Vui lòng chọn SKU trước khi lưu quy chuẩn.', true); return; }
   run(async () => {
     await api('/api/standards/packaging', 'POST', {
       productId: $('spec-product').value,
       unitsPerCarton: Number($('spec-units').value)
     });
-    await reloadStandards();
+    $('packaging-notice').textContent = '';
+    await loadProductStandards();
     notice('Đã lưu quy chuẩn đóng gói cho SKU.');
   });
 };
@@ -1021,325 +1103,61 @@ if ($('sku-sync-form')) {
   };
 }
 
-let scheduleRows = null, scheduleLoad = 0, scheduleView = 'calendar';
 const schedulePeriods = { day: 'Ngày', week: 'Tuần', month: 'Tháng', year: 'Năm' };
-const scheduleDate = $('schedule-date');
-const scheduleMonth = $('schedule-view-month');
-const todayInVietnam = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
-const scheduleUtcDate = value => new Date(value + 'T00:00:00Z');
-const scheduleIso = value => value.toISOString().slice(0, 10);
-
-function renderScheduleSkuOptions() {
-  if (page !== 'production-schedules') return;
-  const select = $('schedule-sku');
-  const previous = select.value;
-  const productIds = new Set(standards.packagingSpecs.filter(spec => spec.unitsPerCarton > 0).map(spec => spec.productId));
-  const options = catalogProducts.filter(product => product.status === 'Published' && productIds.has(product.id));
-  select.replaceChildren(new Option('Chọn SKU', ''), ...options.map(p => new Option(p.sku + ' · ' + p.name, p.id)));
-  if (options.some(product => product.id === previous)) select.value = previous;
-  updateScheduleTotal();
-}
-
-let scheduleDistributionInputs = [];
-let editingScheduleVersion = null;
-function readScheduleDistributions() {
-  return scheduleDistributionInputs.map(row => ({ id: row.id, destinationWarehouseId: row.warehouse.value,
-    quantity: Number(row.quantity.value), plannedDispatchDate: row.dispatch.value, readyAtWarehouseDate: row.ready.value }));
-}
-function scheduleDistributionRows(row) {
-  return row?.distributions ?? (row?.destinationWarehouseId ? [{id:row.id,destinationWarehouseId:row.destinationWarehouseId,
-    quantity:row.cartonCount,plannedDispatchDate:row.startDate,readyAtWarehouseDate:row.readyAtWarehouseDate}] : []);
-}
-function renderScheduleDistributions(rows) {
-  const host = $('schedule-distributions');
-  scheduleDistributionInputs = rows.map(row => {
-    const warehouse = document.createElement('select');
-    warehouse.append(new Option('Chọn kho', ''), ...warehouses.filter(w => w.isActive || w.id === row.destinationWarehouseId).map(w => new Option(w.code + ' · ' + w.name, w.id)));
-    warehouse.value = row.destinationWarehouseId || '';
-    const quantity = document.createElement('input'); quantity.type = 'number'; quantity.min = '1'; quantity.max = '9999'; quantity.step = '1'; quantity.value = row.quantity ?? 1;
-    const dispatch = document.createElement('input'); dispatch.type = 'date'; dispatch.value = row.plannedDispatchDate || scheduleDate.value;
-    const ready = document.createElement('input'); ready.type = 'date'; ready.value = row.readyAtWarehouseDate || scheduleDate.value;
-    for (const input of [warehouse, quantity, dispatch, ready]) { input.required = true; input.oninput = updateScheduleTotal; }
-    return {id: row.id || crypto.randomUUID(), warehouse, quantity, dispatch, ready};
-  });
-  host.replaceChildren(...scheduleDistributionInputs.map((row, index) => {
-    const fields = el('div', null, 'fields');
-    for (const [title, input] of [['Kho đích',row.warehouse],['Số thùng',row.quantity],['Ngày xuất dự kiến',row.dispatch],['Ngày sẵn sàng tại kho',row.ready]]) {
-      const label = el('label', title); label.append(input); fields.append(label);
-    }
-    fields.append(button('Bỏ dòng', () => { renderScheduleDistributions(readScheduleDistributions().filter((_, i) => i !== index)); updateScheduleTotal(); }, 'btn-sm'));
-    return fields;
-  }));
-}
-function updateScheduleTotal() {
-  const productId = $('schedule-sku').value;
-  const cartons = Number($('schedule-count').value);
-  const assigned = readScheduleDistributions().reduce((sum, row) => sum + row.quantity, 0);
-  $('schedule-count').setCustomValidity?.(assigned > cartons ? 'Tổng phân phối vượt tổng sản xuất dự kiến.' : '');
-  $('schedule-total').textContent = productId && Number.isInteger(cartons) && cartons > 0
-    ? cartons.toLocaleString('vi-VN') + ' thùng dự kiến · ' + (cartons - assigned) + ' thùng chưa phân phối' : '';
-}
-
-function selectedSchedule() {
-  const day = scheduleDate.value;
-  const period = $('schedule-period').value;
-  if (!day || !scheduleDate.validity.valid) return;
-  let start = day;
-  if (period === 'week') {
-    const monday = scheduleUtcDate(day);
-    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
-    start = scheduleIso(monday);
-  }
-  if (period === 'month') start = day.slice(0, 7) + '-01';
-  if (period === 'year') start = day.slice(0, 4) + '-01-01';
-  return scheduleRows?.find(row => row.period === period && row.startDate === start && row.productId === $('schedule-sku').value);
-}
-
-function syncScheduleCount() {
-  const row = selectedSchedule();
-  $('schedule-count').value = row?.cartonCount ?? 1;
-  editingScheduleVersion = row?.version ?? null;
-  renderScheduleDistributions(scheduleDistributionRows(row));
-  $('schedule-state').textContent = row ? (row.status || 'Draft') + ' · v' + (row.version || 1) : 'Draft';
-  updateScheduleTotal();
-}
-
-function editSchedule(row) {
-  $('schedule-period').value = row.period;
-  scheduleDate.value = row.startDate;
-  $('schedule-sku').value = row.productId;
-  $('schedule-count').value = row.cartonCount;
-  editingScheduleVersion = row.version ?? null;
-  renderScheduleDistributions(scheduleDistributionRows(row));
-  $('schedule-state').textContent = (row.status || 'Draft') + ' · v' + (row.version || 1) + ' · Đã phát hành v' + (row.publishedVersion || 0);
-  updateScheduleTotal();
-  $('schedule-count').focus();
-}
-
-function renderScheduleList(rows) {
-  if (!rows.length) return el('p', 'Chưa có kế hoạch trong tháng này.', 'empty');
-  return table(['Kỳ', 'Bắt đầu', 'SKU · Sản phẩm', 'Số thùng dự kiến', 'Trạng thái', 'Phân phối / thực nhận', 'Thực tế SX / xuất / nhận', 'Thao tác'],
-    rows.map(row => {
-      const actions = el('div', null, 'row-actions');
-      actions.append(button('Sửa', () => editSchedule(row), 'btn-sm'));
-      const transition = async action => {
-        await api('/api/production-schedules/' + row.id + '/' + action, 'POST', {expectedVersion:row.version});
-        await loadProductionSchedules(); syncScheduleCount();
-      };
-      if (['Draft','PendingChanges'].includes(row.status)) actions.append(button('Phát hành', () => transition('publish'), 'btn-sm'));
-      if (row.status !== 'Cancelled') actions.append(button('Hủy phát hành', () => transition('cancel'), 'btn-sm'));
-      const distributions = el('div');
-      for (const d of scheduleDistributionRows(row)) {
-        const warehouse = warehouses.find(w => w.id === d.destinationWarehouseId);
-        const actual = row.actualDistributions?.find(a => a.id === d.id);
-        distributions.append(el('p', (warehouse?.code || d.destinationWarehouseId) + ' · ' + d.quantity + ' thùng · xuất ' + date(d.plannedDispatchDate) + ' · sẵn sàng ' + date(d.readyAtWarehouseDate)
-          + (actual ? ' · đã nhận ' + actual.receivedQuantity + ' · còn ' + actual.quantity : '')));
-      }
-      for (const d of row.actualDistributions || []) {
-        if (scheduleDistributionRows(row).some(x => x.id === d.id)) continue;
-        const warehouse = warehouses.find(w => w.id === d.destinationWarehouseId);
-        distributions.append(el('p', (warehouse?.code || d.destinationWarehouseId) + ' · ' + d.status + ' · đã nhận ' + d.receivedQuantity + ' · còn ' + d.quantity));
-      }
-      return [schedulePeriods[row.period], date(row.startDate), row.sku + ' · ' + row.productName, row.cartonCount,
-        (row.status || 'Draft') + ' · v' + (row.version || 1) + ' / phát hành v' + (row.publishedVersion || 0), distributions,
-        (row.producedQuantity || 0) + ' / ' + (row.dispatchedQuantity || 0) + ' / ' + (row.receivedQuantity || 0), actions];
-    }));
-}
-
-function renderScheduleCalendar(rows, month) {
-  const first = scheduleUtcDate(month + '-01');
-  const offset = (first.getUTCDay() + 6) % 7;
-  const last = new Date(first);
-  last.setUTCMonth(first.getUTCMonth() + 1, 0);
-  const byDay = new Map();
-  for (const row of rows) {
-    const key = row.startDate.startsWith(month) ? Number(row.startDate.slice(8)) : 1;
-    if (!byDay.has(key)) byDay.set(key, []);
-    byDay.get(key).push(row);
-  }
-  const today = todayInVietnam();
-  const weeks = [];
-  for (let start = 1 - offset; start <= last.getUTCDate(); start += 7) {
-    const week = [];
-    for (let day = start; day < start + 7; day++) {
-      const cell = el('div', null, 'schedule-day');
-      week.push(cell);
-      if (day < 1 || day > last.getUTCDate()) continue;
-      const iso = month + '-' + String(day).padStart(2, '0');
-      const add = button(String(day), () => {
-        $('schedule-period').value = 'day';
-        scheduleDate.value = iso;
-        syncScheduleCount();
-        $('schedule-sku').focus();
-      }, 'schedule-day-number');
-      add.setAttribute('aria-label', 'Lập lịch ngày ' + date(iso));
-      if (iso === today) add.setAttribute('aria-current', 'date');
-      cell.append(add);
-      for (const row of byDay.get(day) ?? []) {
-        const entry = button(null, () => editSchedule(row), 'schedule-entry');
-        entry.append(el('strong', row.sku), el('span', schedulePeriods[row.period] + ' · ' + row.cartonCount + ' thùng'));
-        if (row.status) entry.append(el('span', row.status + ' · v' + row.version));
-        entry.title = row.productName + ' · ' + date(row.startDate);
-        cell.append(entry);
-      }
-    }
-    weeks.push(week);
-  }
-  const calendar = table(['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'], weeks);
-  calendar.classList.add('schedule-calendar');
-  calendar.querySelector('table').setAttribute('aria-label', 'Lịch sản xuất tháng ' + month.split('-').reverse().join('/'));
-  return calendar;
-}
-
-function renderSchedules() {
-  const output = $('schedule-rows');
-  if (scheduleRows === null) return;
-  output.replaceChildren(scheduleView === 'calendar'
-    ? renderScheduleCalendar(scheduleRows, scheduleMonth.value)
-    : renderScheduleList(scheduleRows));
-}
-
-async function loadProductionSchedules() {
-  if (!warehouses.length) warehouses = await api('/api/catalog/warehouses');
-  const token = ++scheduleLoad;
-  const month = scheduleMonth.value;
-  scheduleRows = null;
-  const output = $('schedule-rows');
-  if (!month || !scheduleMonth.validity.valid) {
-    output.replaceChildren(el('p', 'Chọn tháng để xem kế hoạch.', 'empty'));
-    return;
-  }
-  $('schedule-prev-month').disabled = month === '0001-01';
-  $('schedule-next-month').disabled = month === '9999-12';
-  output.replaceChildren(el('p', 'Đang tải lịch sản xuất…', 'empty'));
-  try {
-    const rows = await api('/api/production-schedules/calendar?month=' + month + '-01');
-    if (token !== scheduleLoad) return;
-    scheduleRows = rows;
-    renderSchedules();
-    updateScheduleTotal();
-  } catch (error) {
-    if (token !== scheduleLoad) return;
-    output.replaceChildren(el('p', 'Không tải được lịch sản xuất.', 'empty'));
-    throw error;
-  }
-}
-
-if (page === 'production-schedules') {
-  scheduleDate.value = todayInVietnam();
-  scheduleMonth.value = scheduleDate.value.slice(0, 7);
-  async function browseScheduleMonth(month, formDate = month + '-01') {
-    scheduleMonth.value = month;
-    if (month && scheduleDate.value.slice(0, 7) !== month) scheduleDate.value = formDate;
-    try {
-      await loadProductionSchedules();
-      if (month === scheduleMonth.value && scheduleRows !== null) syncScheduleCount();
-    } catch (error) {
-      notice(error.message, true);
-    }
-  }
-  function moveScheduleMonth(delta) {
-    if (!scheduleMonth.value || !scheduleMonth.validity.valid) return;
-    const first = scheduleUtcDate(scheduleMonth.value + '-01');
-    first.setUTCMonth(first.getUTCMonth() + delta);
-    return browseScheduleMonth(scheduleIso(first).slice(0, 7));
-  }
-  for (const mode of ['calendar', 'list']) {
-    $('schedule-' + mode + '-view').onclick = () => {
-      scheduleView = mode;
-      for (const view of ['calendar', 'list']) {
-        const toggle = $('schedule-' + view + '-view');
-        toggle.classList.toggle('active', view === mode);
-        toggle.setAttribute('aria-pressed', String(view === mode));
-      }
-      renderSchedules();
-    };
-  }
-  $('schedule-prev-month').onclick = () => moveScheduleMonth(-1);
-  $('schedule-next-month').onclick = () => moveScheduleMonth(1);
-  $('schedule-current-month').onclick = () => browseScheduleMonth(todayInVietnam().slice(0, 7), todayInVietnam());
-  scheduleMonth.onchange = () => browseScheduleMonth(scheduleMonth.value);
-  scheduleDate.onchange = () => scheduleDate.validity.valid && scheduleMonth.value !== scheduleDate.value.slice(0, 7)
-    ? browseScheduleMonth(scheduleDate.value.slice(0, 7)) : syncScheduleCount();
-  $('schedule-period').onchange = $('schedule-sku').onchange = syncScheduleCount;
-  $('schedule-count').oninput = updateScheduleTotal;
-  $('schedule-add-distribution').onclick = () => { renderScheduleDistributions([...readScheduleDistributions(), {}]); updateScheduleTotal(); };
-  $('production-schedule-form').onsubmit = event => {
-    event.preventDefault();
-    return run(async () => {
-      await api('/api/production-schedules', 'POST', { period: $('schedule-period').value, date: scheduleDate.value,
-        productId: $('schedule-sku').value, cartonCount: Number($('schedule-count').value),
-        distributions: readScheduleDistributions(), expectedVersion: editingScheduleVersion });
-      await loadProductionSchedules();
-      syncScheduleCount();
-      notice('Đã lưu bản nháp. Phát hành để cập nhật nguồn giao hàng.');
-    });
-  };
-}
+let loadProductionSchedules = null;
 
 async function loadCurrentPage() {
   if (page === 'reports') return initializeFactoryReports();
-  if (page === 'production-schedules') return Promise.all([loadProductStandards(), loadProductionSchedules()]);
+  if (page === 'production-schedules') {
+    await loadProductionSchedules();
+    return restoreBatchView();
+  }
   if (page === 'master-data') return loadProductStandards();
   if (page === 'master-transport') return factoryTransport.load();
   if (page === 'master-sync') return loadSkuSyncSchedule();
-  await Promise.all([loadCatalog(), factoryTransport.load()]);
+  if (page === 'production') await loadProductStandards();
+  else await Promise.all([loadCatalog(), factoryTransport.load()]);
   await refresh();
   await restoreBatchView();
 }
 if ($('login-form')) $('login-form').onsubmit = e => { e.preventDefault(); run(async () => { const data = Object.fromEntries(new FormData(e.target)); const user = await api('/api/session/login', 'POST', data); e.target.reset(); signedIn(user); await loadCurrentPage(); notice(''); }); };
 
-if ($('production-form')) $('production-form').onsubmit = e => {
-  e.preventDefault();
-  const productId = $('products')?.value;
-  const line = $('production-line')?.value || 'A';
-  const product = getAllowedSkusForLine(line).find(p => p.id === productId);
-  if (!product) {
-    notice('Vui lòng chọn SKU được phép trên Line và đã có quy chuẩn đóng gói.', true);
-    return;
-  }
-  if (!$('production-expiry').value) {
-    notice('Không xác định được HSD. Kiểm tra ngày sản xuất và thời hạn chuẩn của SKU.', true);
-    return;
-  }
-  return run(async () => {
-    const data = Object.fromEntries(new FormData(e.target));
-    data.cartonCount = Number(data.cartonCount);
-    if ($('production-plan').value) data.productionScheduleId = $('production-plan').value;
-    const fingerprint = JSON.stringify(data);
-    if (operation?.fingerprint !== fingerprint) operation = { fingerprint, key: crypto.randomUUID() };
-    let result;
-    try {
-      result = await api('/api/batches/simulate', 'POST', data, operation.key);
-    } catch (error) {
-      if (Number.isInteger(error.currentShelfLifeHours)) {
-        product.shelfLifeHours = error.currentShelfLifeHours;
-        updateProductionExpiry();
-      }
-      throw error;
-    }
-    operation = null;
-    productionPlanProduct = null;
-    await loadProductionPlanOptions();
-    await refresh();
-    await openBatch(result.id);
-    notice('Đã cấp mã lô, thùng carton và serial sản phẩm.');
-  });
-};
 if ($('refresh')) $('refresh').onclick = () => run(async () => {
-  await Promise.all([loadCatalog(), factoryTransport.load()]);
+  await loadProductStandards();
   await refresh();
   notice('Đã làm mới dữ liệu.');
 });
 if ($('add-factory-vehicle')) $('add-factory-vehicle').onclick = () => factoryTransport.edit('vehicles');
 if ($('add-factory-driver')) $('add-factory-driver').onclick = () => factoryTransport.edit('drivers');
-if ($('trace-form')) $('trace-form').onsubmit = e => { e.preventDefault(); run(async () => {
-  const value = new FormData(e.target).get('code').trim(), t = await api('/api/trace?code=' + encodeURIComponent(value)), section = $('trace-result');
+if ($('trace-form')) {
+  const section = $('trace-result');
+  $('trace-form').oninput = () => {
+    ++traceRequest;
+    section.replaceChildren();
+  };
+  $('trace-form').onsubmit = async e => {
+    e.preventDefault();
+    const request = ++traceRequest;
+    const value = new FormData(e.target).get('code').trim();
+    section.replaceChildren(el('p', 'Đang tra cứu…'));
+    try {
+      if (!value) throw new Error('Vui lòng nhập mã cần tra cứu.');
+      const result = await api('/api/trace?code=' + encodeURIComponent(value));
+      if (request === traceRequest) renderTraceResult(section, result);
+    } catch (error) {
+      if (request !== traceRequest) return;
+      const message = error.status === 404 ? `Không tìm thấy mã ${value}.` : error.message;
+      section.replaceChildren(el('p', message, 'error'));
+    }
+  };
+}
+
+function renderTraceResult(section, t) {
   const info = el('div', null, 'detail-grid'); info.append(detail('Batch', t.batch.code), detail('SKU / line', t.sku + ' · ' + t.batch.productionLine), detail('NSX / HSD', date(t.batch.productionDate) + ' / ' + date(t.batch.expirationDate)), detail('Carton', t.carton?.code || '—'), detail('Serial', t.unit?.code || '—')); section.replaceChildren(info, button('Mở chi tiết lô và mapping', () => openBatch(t.batch.id)));
   section.append(el('p', t.pallet ? 'Trạng thái nhà máy: ' + status[t.pallet.status] + '. Vị trí tồn hiện tại và lịch sử chứng từ xem tại FSCM.' : t.cartonCodes.length + ' carton thuộc phạm vi truy xuất.'));
   section.append(table(['Carton trong phạm vi truy xuất'], t.cartonCodes.map(c => [code(c)])));
-  if (t.units.length) section.append(table(['STT', 'Serial sản phẩm trong carton'], t.units.map(u => [u.sequence, code(u.code)]))); notice('');
-}); };
+  if (t.units.length) section.append(table(['STT', 'Serial sản phẩm trong carton'], t.units.map(u => [u.sequence, code(u.code)])));
+}
 
 (async () => {
   try {

@@ -23,6 +23,8 @@ public sealed class Program
             sp.GetRequiredService<IConfiguration>().GetConnectionString("TraceabilityConnection")
                 ?? throw new InvalidOperationException("Set ConnectionStrings__TraceabilityConnection."), npgsql => npgsql.EnableRetryOnFailure()));
         builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<PublishedScheduleCheckpoint>();
+        builder.Services.AddSingleton<PublishedScheduleCache>();
         builder.Services.AddScoped<ProductionService>();
         builder.Services.AddScoped<FactorySkuMasterService>();
         builder.Services.AddScoped<FactorySkuSyncScheduleService>();
@@ -86,7 +88,7 @@ public sealed class Program
         {
             OnPrepareResponse = file =>
             {
-                if (file.File.Name is "app.js" or "transport.js" or "reports.js" or "index.html")
+                if (file.File.Name is "app.js" or "production.js" or "transport.js" or "reports.js" or "schedules.js" or "schedules.css" or "index.html")
                     file.Context.Response.Headers.CacheControl = "no-cache";
             }
         });
@@ -137,18 +139,10 @@ public sealed class Program
             await service.SetLineSkusAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
         admin.MapGet("/production-schedules", (string period, DateOnly date, ProductionService service, CancellationToken ct) =>
             service.SchedulesAsync(period, date, ct));
-        admin.MapGet("/production-schedules/available", (Guid productId, ProductionService service, CancellationToken ct) =>
-            service.AvailableSchedulesAsync(productId, ct));
+        admin.MapGet("/production-schedules/available", (Guid productId, bool? includeCompleted, ProductionService service, CancellationToken ct) =>
+            service.AvailableSchedulesAsync(productId, ct, includeCompleted ?? false));
         admin.MapGet("/production-schedules/calendar", (DateOnly month, ProductionService service, CancellationToken ct) =>
-            service.ScheduleCalendarAsync(month, ct));
-        admin.MapPost("/production-schedules", async (SaveProductionSchedule request, HttpContext c, ProductionService service, CancellationToken ct) =>
-            await service.SaveScheduleAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
-        admin.MapPost("/production-schedules/{id:guid}/publish", async (Guid id, ScheduleVersionRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
-            await service.PublishScheduleAsync(id, request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
-        admin.MapPost("/production-schedules/{id:guid}/cancel", async (Guid id, ScheduleVersionRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
-            await service.CancelScheduleAsync(id, request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ct));
-        admin.MapDelete("/production-schedules/{id:guid}", async (Guid id, int expectedVersion, HttpContext c, ProductionService service, CancellationToken ct) =>
-            { await service.CancelScheduleAsync(id, new(expectedVersion), Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ct); return Results.NoContent(); });
+            service.SchedulesAsync("month", month, ct));
         admin.MapGet("/batches", (ProductionService service, CancellationToken ct) => service.ListAsync(ct)).WithMetadata(offline);
         admin.MapGet("/batches/{id:guid}", (Guid id, ProductionService service, CancellationToken ct) => service.DetailAsync(id, ct)).WithMetadata(offline);
         admin.MapGet("/batches/{id:guid}/mapping", (Guid id, ProductionService service, CancellationToken ct,
@@ -189,6 +183,21 @@ public sealed class Program
         integration.MapGet("/pallets/{code}/manifest", (string code, ProductionService service, CancellationToken ct) => service.ManifestAsync(code, ct));
         integration.MapGet("/receipts/{id:guid}/replacement-dispatches", (Guid id, ProductionService service, CancellationToken ct) =>
             service.ReplacementDispatchesAsync(id, ct));
+        // Share only the production constraints. Keep the factory's audit and user fields private.
+        integration.MapGet("/planning-standards", async (ProductionService service, CancellationToken ct) =>
+        {
+            var standards = await service.GetStandardsAsync(ct);
+            return new
+            {
+                packedProducts = standards.PackagingSpecs.Where(s => s.UnitsPerCarton > 0).Select(s => s.ProductId),
+                lines = new[] { "A", "B", "C", "D" }.Select(code => new
+                {
+                    code,
+                    productIds = standards.LineRules.Where(r => r.ProductionLine == code).Select(r => r.ProductId)
+                })
+            };
+        });
+        integration.MapPost("/production-supply/changes", ProductionSupplySync.ChangesAsync);
         integration.MapGet("/production-supply", (DateOnly from, ProductionService service, CancellationToken ct) =>
             service.DeliverySupplyAsync(from, ct));
         integration.MapGet("/dispatches", ([Microsoft.AspNetCore.Mvc.FromQuery] Guid[] warehouseIds,

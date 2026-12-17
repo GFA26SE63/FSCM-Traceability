@@ -6,6 +6,9 @@ namespace Fscm.Traceability.Models;
 public sealed class FactoryProductionBatch
 {
     public Guid? ProductionScheduleId { get; set; }
+    public int SupplementalCartonCount { get; set; }
+    public string? SupplementReason { get; set; }
+    public string? SupplementReference { get; set; }
     public Guid Id { get; set; }
     public string Code { get; set; } = "";
     public string FactoryCode { get; set; } = "";
@@ -81,6 +84,8 @@ public sealed class FactoryDispatchNote
 
 public sealed class FactoryCarton
 {
+    // Đi theo mã thùng cả khi chuyển sang pallet xuất hàng khác.
+    public bool IsSupplemental { get; set; }
     public Guid Id { get; set; }
     public Guid PalletId { get; set; }
     public string Code { get; set; } = "";
@@ -120,6 +125,7 @@ public sealed class FactoryLineSkuRule
 
 public sealed class FactoryProductionSchedule
 {
+    public bool IsMasterPlan { get; set; }
     public string Status { get; set; } = "Draft";
     public int Version { get; set; } = 1;
     public int PublishedVersion { get; set; }
@@ -130,6 +136,7 @@ public sealed class FactoryProductionSchedule
     public ProductionDistribution[] Distributions { get => System.Text.Json.JsonSerializer.Deserialize<ProductionDistribution[]>(DistributionsJson) ?? []; set => DistributionsJson = System.Text.Json.JsonSerializer.Serialize(value); }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public ProductionDistribution[] ReleasedDistributions { get => System.Text.Json.JsonSerializer.Deserialize<ProductionDistribution[]>(ReleasedDistributionsJson) ?? []; set => ReleasedDistributionsJson = System.Text.Json.JsonSerializer.Serialize(value); }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped] public int SupplementalQuantity { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped] public int ProducedQuantity { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped] public int DispatchedQuantity { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped] public int ReceivedQuantity { get; set; }
@@ -150,4 +157,3 @@ public sealed class FactoryProductionSchedule
     public Guid UpdatedByUserId { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
-
