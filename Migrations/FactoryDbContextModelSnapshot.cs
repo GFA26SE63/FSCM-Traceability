@@ -33,6 +33,11 @@ namespace Fscm.Traceability.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<bool>("IsSupplemental")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid>("PalletId")
                         .HasColumnType("uuid");
 
@@ -403,6 +408,19 @@ namespace Fscm.Traceability.Migrations
                     b.Property<DateTimeOffset?>("SkuMasterUpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("SupplementReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("SupplementReference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<int>("SupplementalCartonCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("UnitsPerCarton")
                         .HasColumnType("integer");
 
@@ -426,6 +444,8 @@ namespace Fscm.Traceability.Migrations
                             t.HasCheckConstraint("CK_FACTORY_BATCH_Dates", "\"ProductionDate\" < \"ExpirationDate\"");
 
                             t.HasCheckConstraint("CK_FACTORY_BATCH_Line", "\"ProductionLine\" IN ('A','B','C','D')");
+
+                            t.HasCheckConstraint("CK_FACTORY_BATCH_Supplement", "(\"SupplementalCartonCount\" = 0 AND \"SupplementReason\" IS NULL AND \"SupplementReference\" IS NULL) OR (\"SupplementalCartonCount\" BETWEEN 1 AND 9999 AND \"ProductionScheduleId\" IS NOT NULL AND \"SupplementReason\" IS NOT NULL AND \"SupplementReason\" IN ('replacement', 'reserve'))");
                         });
                 });
 

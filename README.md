@@ -2,6 +2,16 @@
 
 Project tự build/publish, không có ProjectReference hoặc source-link đến FSCM. Giao diện và API nhà máy được phục vụ cùng một domain/process. Chỉ kết nối DB `fscm_traceability`; không có connection string DB kho. Hai ứng dụng tích hợp bằng HTTP.
 
+## Ghi nhận sản lượng theo lịch ngày
+
+Trang chủ mở **Lịch sản xuất** khi trực tuyến. Chọn **Ngày**, tìm SKU và bấm **Ghi nhận lô**. Ngày sản xuất mặc định là ngày thực tế tại Việt Nam. Nếu sản xuất sớm hoặc trễ, lô vẫn liên kết với ngày kế hoạch đã chọn. Màn **Lô đã sản xuất** (`/production`) hiển thị 100 lô gần nhất, chi tiết mã, in QR và **Tạo lô thủ công**. Luồng thủ công vẫn dùng được với danh mục ngoại tuyến.
+
+- Lịch 120 thùng đã làm 100, nhập 25 sẽ cấp mã cho **một lô** gồm 20 thùng theo lịch và 5 thùng bổ sung. Đánh dấu **Toàn bộ lô này là hàng bổ sung** để giữ nguyên phần còn thiếu. Khi đã đủ lịch, chọn **Sản xuất bổ sung**.
+- Chọn lý do bù hàng thiếu, hỏng hoặc sản xuất dự phòng. Có thể kèm mã kho hoặc số biên bản. Đây là thông tin tra cứu. Phiếu xuất bù vẫn cần biên bản nhận đủ điều kiện từ FSCM và chỉ được xuất trong phạm vi còn thiếu. Hư hỏng phát sinh sau nhập kho cần được xử lý theo nghiệp vụ kho.
+- Phiếu xuất bù ưu tiên thùng bổ sung trong lô đã chọn. Phiếu thường ưu tiên thùng theo lịch. Chi tiết lô đánh dấu từng CID bổ sung. Việc cấp mã không tự điều chỉnh lịch, số nhận kho hay nguồn cung cam kết.
+- Mỗi lần tạo lô vẫn giới hạn 9.999 thùng và 50.000 sản phẩm. Nếu vượt khả năng cấp mã của một lô, chia thành nhiều lô.
+- Trước khi chạy bản này, áp dụng migration `20261217021241_TrackSupplementalCartons` theo hướng dẫn migration bên dưới. Các lô và mã cũ được giữ nguyên, mặc định có 0 thùng bổ sung.
+
 ## Đồng bộ lịch sản xuất và nguồn cung
 
 Khi xem lịch hoặc đối soát nguồn cung, nhà máy gửi phiên bản đã biết tới `POST /api/v1/factory-traceability/production-schedules/changes`. FSCM trả 204 nếu lịch vẫn giữ nguyên. Khi có thay đổi, FSCM gửi các tháng cần thay thế và danh sách tháng đã thu hồi. Tháng có sản lượng bằng 0 vẫn có hiệu lực và được ưu tiên hơn kế hoạch năm.
@@ -145,7 +155,9 @@ The feed lists every covered month, including months with no demand, and positiv
 
 The integration-authenticated `GET /api/integration/production-supply?from=2026-12-12` returns `{id,productId,destinationWarehouseId,quantity,readyAtWarehouseDate,planId,version,status,plannedQuantity,receivedQuantity}`. `id` is the stable distribution identity, `version` is the released revision, and `quantity` is distributed cartons minus physically received cartons, clamped at zero. The feed deliberately retains past, zero and Cancelled rows regardless of `from` so consumers can reconcile safely. Accepted and physically quarantined cartons count as received; missing cartons count only after a receipt supplement acknowledges their physical arrival. Production alone does not reduce the forecast. Receipts for the same warehouse are apportioned to active distributions by ready date and ID, then cancellation metadata, without subtracting a receipt twice.
 
-Batch simulation accepts optional `productionScheduleId` for early or delayed execution. Otherwise the unique released day/SKU schedule is linked automatically; ad-hoc production remains valid when none exists. Linked production cannot exceed the released total, including while a larger draft awaits publication. The production form offers released plans via `GET /api/production-schedules/available?productId={id}`. The factory calendar lists only effective FSCM plans and includes actual production, dispatch and receipt quantities. Reassigning a warehouse never restores the quantity physically received elsewhere. Published revisions never edit issued cartons or receipt evidence.
+Batch simulation accepts an optional `productionScheduleId` for early or delayed execution. Otherwise the unique released day/SKU schedule is linked automatically. Ad-hoc production remains valid when none exists. The optional `includeCompleted=true` parameter on `GET /api/production-schedules/available?productId={id}` includes completed plans. The daily calendar supplies the local schedule ID and published version. Revisions preserve existing cartons and receipt evidence.
+
+For a linked lot the form sends `expectedPublishedVersion` and `supplementalCartonCount`, including zero. Only the planned portion counts toward the released total. The extra portion must be the exact overflow or the entire lot and requires `supplementReason` (`replacement` or `reserve`). Optional `supplementReference` accepts up to 120 characters. Reload the schedule if the version or split conflicts. The schedule exposes `producedQuantity` for planned cartons and `supplementalQuantity` for additional cartons. Sum both for actual output. `remainingQuantity` sums positive shortfalls per release so that surplus on one day cannot cover another day.
 
 Migration `VersionProductionDistributionPlans` preserves a legacy one-warehouse source ID equal to its schedule ID. Existing destination schedules become Published and no-destination schedules become Draft. It adds lineage for historic batches matching the unique published day/SKU schedule while preserving their issued identities and receipt records.
 

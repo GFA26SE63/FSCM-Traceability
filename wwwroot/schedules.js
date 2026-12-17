@@ -13,7 +13,10 @@ function createScheduleBoard() {
   };
   const number = n => n.toLocaleString('vi-VN');
   const sum = (items, by = x => x.cartonCount) => items.reduce((n, x) => n + by(x), 0);
-  const remaining = p => Math.max(0, p.cartonCount - p.producedQuantity);
+  const supplemental = p => p.supplementalQuantity ?? 0;
+  const produced = p => p.producedQuantity + supplemental(p);
+  // Lượng còn thiếu được cộng từng ngày, kể cả khi một ngày khác đã sản xuất vượt lịch.
+  const remaining = p => p.remainingQuantity ?? Math.max(0, p.cartonCount - p.producedQuantity);
   const weekday = iso => ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][utc(iso).getUTCDay()];
   const nextMode = { year: 'month', month: 'week', week: 'day' };
   const modes = Object.keys(schedulePeriods);
@@ -65,20 +68,19 @@ function createScheduleBoard() {
     return cols;
   }
 
+  function showSupplement(container, count) {
+    if (count) container.append(el('span', 'Gồm ' + number(count) + ' thùng bổ sung', 'px-extra'));
+  }
   function summary(products, issues, visible) {
     function stat(name, count, unit, cls = '') {
       const box = el('div', null, 'px-stat ' + cls);
       box.append(el('span', name), el('b', number(count)), el('small', ' ' + unit));
       return box;
     }
-    totals.replaceChildren(stat('Kế hoạch', plan.cartonCount, 'thùng'));
-    if (mode === 'day') {
-      totals.append(stat('Đã sản xuất', sum(products, p => p.producedQuantity), 'thùng'),
-        stat('Còn phải làm', sum(products, remaining), 'thùng', 'px-left'));
-    } else {
-      const wh = new Set(products.flatMap(p => p.warehouses.map(w => w.warehouseId)));
-      totals.append(stat('Sản phẩm', products.length, 'SKU'), stat('Kho nhận', wh.size, 'kho'));
-    }
+    const actual = stat('Đã sản xuất', sum(products, produced), 'thùng');
+    showSupplement(actual, sum(products, supplemental));
+    totals.replaceChildren(stat('Kế hoạch', plan.cartonCount, 'thùng'), actual,
+      stat('Còn phải làm', sum(products, remaining), 'thùng', 'px-left'));
     if (issues.length) {
       warningControl = action(null, toggleIssues, 'px-warning');
       warningControl.id = 'px-issues';
@@ -89,8 +91,12 @@ function createScheduleBoard() {
     }
     const legend = el('div', null, 'px-legend');
     const text = { day: 'Sản lượng', week: 'Kế hoạch theo ngày', month: 'Kế hoạch theo tuần', year: 'Kế hoạch theo tháng' };
-    legend.append(el('b', issuesOnly ? visible.length + '/' + products.length + ' SKU · ' + number(sum(visible)) + ' thùng' : products.length + ' SKU'),
-      el('span', '· ' + text[mode] + ' (thùng)'));
+    legend.append(el('b', issuesOnly ? visible.length + '/' + products.length + ' SKU · ' + number(sum(visible)) + ' thùng' : products.length + ' SKU'));
+    if (mode !== 'day') {
+      const wh = new Set(visible.flatMap(p => p.warehouses.map(w => w.warehouseId)));
+      legend.append(el('span', '· ' + wh.size + ' kho nhận'));
+    }
+    legend.append(el('span', '· ' + text[mode] + ' (thùng)'));
     caption.hidden = false;
     caption.replaceChildren(legend);
     if (issuesOnly) caption.append(action('Thiếu quy cách ×', toggleIssues, 'px-clear', 'Bỏ lọc thiếu quy cách'));
@@ -133,24 +139,38 @@ function createScheduleBoard() {
     open.append(product);
     row.append(cell(open));
     row.onclick = e => {
-      if (!e.target.closest('button, .px-zero')) open.click();
+      if (!e.target.closest('button, .px-zero, .px-action')) open.click();
     };
     return row;
   }
+  function quantityCell(name, n, cls) {
+    const td = cell(number(n), cls);
+    td.prepend(mobile(name));
+    return td;
+  }
   function dayRow(p) {
     const row = skuRow(p);
-    const values = [['Kế hoạch', p.cartonCount, 'px-total'], ['Đã sản xuất', p.producedQuantity, 'px-done'],
-      ['Còn lại', remaining(p), 'px-rest']];
-    for (const [name, n, cls] of values) {
-      const td = cell(number(n), cls);
-      td.prepend(mobile(name));
-      row.append(td);
-    }
+    const left = remaining(p);
+    const actual = quantityCell('Đã sản xuất', produced(p), 'px-done');
+    showSupplement(actual, supplemental(p));
+    row.append(quantityCell('Kế hoạch', p.cartonCount, 'px-total'), actual, quantityCell('Còn lại', left, 'px-rest'));
     const [text, cls] = !p.unitsPerCarton ? ['⚠ Thiếu quy cách', 'px-alert']
       : p.producedQuantity > p.cartonCount ? ['Vượt ' + number(p.producedQuantity - p.cartonCount) + ' thùng', 'px-alert']
-      : remaining(p) === 0 ? ['✓ Hoàn thành', 'px-ok']
-      : p.producedQuantity ? ['◉ Đang sản xuất', 'px-going'] : ['○ Chưa bắt đầu', 'px-wait'];
+      : left === 0 ? ['✓ Hoàn thành', 'px-ok']
+      : produced(p) ? ['◉ Đang sản xuất', 'px-going'] : ['○ Chưa bắt đầu', 'px-wait'];
     row.append(cell(el('span', text, cls), 'px-state'));
+    const label = left === 0 ? 'Sản xuất bổ sung' : 'Ghi nhận lô';
+    const blocked = !p.unitsPerCarton ? 'Thiếu quy cách đóng gói'
+      : !p.productId || !p.productionScheduleId || !p.publishedVersion ? 'Chưa xác định được lịch sản xuất' : '';
+    const trigger = action(label, () => openScheduleProduction(p, plan.from, trigger),
+      left === 0 ? 'px-produce px-supplement' : 'px-produce', label + ' · ' + p.sku + (blocked ? ' · ' + blocked : ''));
+    trigger.setAttribute('data-produce', p.sku);
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.disabled = !!blocked;
+    if (blocked) trigger.title = blocked;
+    const controls = cell(trigger, 'px-action');
+    if (blocked && p.unitsPerCarton) controls.append(el('span', blocked, 'px-alert'));
+    row.append(controls);
     return row;
   }
   function matrixRows(products, head, body, grid) {
@@ -216,7 +236,7 @@ function createScheduleBoard() {
     grid.append(thead, body);
     if (mode === 'day') {
       head.append(cell('Kế hoạch', 'px-total', true), cell('Đã sản xuất', 'px-done', true),
-        cell('Còn lại', 'px-rest', true), cell('Trạng thái', 'px-state', true));
+        cell('Còn lại', 'px-rest', true), cell('Trạng thái', 'px-state', true), cell('Thao tác', 'px-action', true));
       const sorted = [...visible].sort((a, b) => Number(!a.unitsPerCarton) - Number(!b.unitsPerCarton) || b.cartonCount - a.cartonCount);
       for (const p of sorted) body.append(dayRow(p));
     } else matrixRows(visible, head, body, grid);
@@ -239,7 +259,7 @@ function createScheduleBoard() {
     }
     params.set('date', day);
     params.set('period', mode);
-    history.replaceState(null, '', location.pathname + '?' + params);
+    history.replaceState(null, '', location.pathname + '?' + params + location.hash);
     $('schedule-range').textContent = periodLabel(day);
     output.replaceChildren(el('p', 'Đang tải lịch sản xuất…', 'empty'));
     try {

@@ -15,10 +15,13 @@ public sealed partial class ProductionService
                 group carton by new { batch.Id, batch.Code, batch.Sku, batch.ProductName, batch.ProductionDate, batch.ExpirationDate } into batches
                 orderby batches.Key.ExpirationDate, batches.Key.Code
                 select new ReadyCartonBatch(batches.Key.Id, batches.Key.Code, batches.Key.Sku, batches.Key.ProductName,
-                    batches.Key.ProductionDate, batches.Key.ExpirationDate, batches.Count())).ToArrayAsync(ct);
+                    batches.Key.ProductionDate, batches.Key.ExpirationDate, batches.Count())
+                {
+                    SupplementalCartonCount = batches.Count(c => c.IsSupplemental)
+                }).ToArrayAsync(ct);
     }
 
-    private async Task<FactoryPallet[]> PrepareCartonDispatchLinesAsync(CartonDispatchLine[] lines, CancellationToken ct)
+    private async Task<FactoryPallet[]> PrepareCartonDispatchLinesAsync(CartonDispatchLine[] lines, bool preferSupplemental, CancellationToken ct)
     {
         if (lines.Length is < 1 or > 100 || lines.Any(x => x is null || x.BatchId == Guid.Empty || x.CartonCount is < 1 or > 9999)
             || lines.Select(x => x.BatchId).Distinct().Count() != lines.Length)
@@ -33,7 +36,8 @@ public sealed partial class ProductionService
                                  join batch in source.Set<FactoryProductionBatch>() on packed.ProductionBatchId equals batch.Id
                                  where packed.Status == "Packed" && batch.Id == line.BatchId
                                      && batch.ProductionDate <= today && batch.ExpirationDate >= today
-                                 orderby carton.Sequence, carton.Code
+                                 // Phiếu bù lấy thùng bổ sung trước. Phiếu thường ưu tiên phần theo lịch.
+                                 orderby (carton.IsSupplemental == preferSupplemental) descending, carton.Sequence, carton.Code
                                  select carton).Take(line.CartonCount).ToArrayAsync(ct);
             if (cartons.Length != line.CartonCount)
                 throw FactoryException.Conflict("Số thùng sẵn sàng của lô không đủ. Tải lại danh sách và kiểm tra số lượng.");

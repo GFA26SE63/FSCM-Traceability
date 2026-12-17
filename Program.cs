@@ -88,7 +88,7 @@ public sealed class Program
         {
             OnPrepareResponse = file =>
             {
-                if (file.File.Name is "app.js" or "transport.js" or "reports.js" or "schedules.js" or "schedules.css" or "index.html")
+                if (file.File.Name is "app.js" or "production.js" or "transport.js" or "reports.js" or "schedules.js" or "schedules.css" or "index.html")
                     file.Context.Response.Headers.CacheControl = "no-cache";
             }
         });
@@ -139,8 +139,8 @@ public sealed class Program
             await service.SetLineSkusAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
         admin.MapGet("/production-schedules", (string period, DateOnly date, ProductionService service, CancellationToken ct) =>
             service.SchedulesAsync(period, date, ct));
-        admin.MapGet("/production-schedules/available", (Guid productId, ProductionService service, CancellationToken ct) =>
-            service.AvailableSchedulesAsync(productId, ct));
+        admin.MapGet("/production-schedules/available", (Guid productId, bool? includeCompleted, ProductionService service, CancellationToken ct) =>
+            service.AvailableSchedulesAsync(productId, ct, includeCompleted ?? false));
         admin.MapGet("/production-schedules/calendar", (DateOnly month, ProductionService service, CancellationToken ct) =>
             service.SchedulesAsync("month", month, ct));
         admin.MapGet("/batches", (ProductionService service, CancellationToken ct) => service.ListAsync(ct)).WithMetadata(offline);
