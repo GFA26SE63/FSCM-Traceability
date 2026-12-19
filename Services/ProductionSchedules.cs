@@ -176,7 +176,7 @@ public sealed partial class ProductionService
                 var available = row.Status == "Cancelled" ? 0 : Math.Min(remaining, row.Quantity - received);
                 remaining -= available;
                 result.Add(new(row.Id, plan.ProductId, row.DestinationWarehouseId, available,
-                    row.ReadyAtWarehouseDate, plan.Id, plan.PublishedVersion, row.Status, row.Quantity, received));
+                    row.ReadyAtWarehouseDate, plan.Id, plan.PublishedVersion, row.Status, row.Quantity, received) { ProductionDate = plan.StartDate });
             }
             plan.ActualDistributions = result.ToArray();
         }

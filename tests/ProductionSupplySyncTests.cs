@@ -46,6 +46,17 @@ public sealed class ProductionSupplySyncTests
         Assert.Equal(ProductionSupplySync.Compare(year, []).Digest, delta.Digest);
     }
 
+    [Fact]
+    public void Manufacturing_day_change_in_the_same_delivery_week_is_sent_once()
+    {
+        var first = Sample with { ProductionDate = new DateOnly(2027, 1, 2) };
+        var changed = first with { ProductionDate = first.ProductionDate!.Value.AddDays(1) };
+        var patch = ProductionSupplySync.Compare([changed], Cursor(ProductionSupplySync.Compare([first], [])));
+        Assert.Equal("YP6O2lE+IhS2i/2+zpyDud8QAmcOYmZjslsrHrCHmhY=", Convert.ToBase64String(patch.Digest));
+        Assert.Equal(changed, Assert.Single(patch.Replacements[112]));
+        Assert.Empty(ProductionSupplySync.Compare([changed], Cursor(patch)).Replacements);
+    }
+
     private static byte[] Cursor(ProductionSupplyChanges snapshot)
     {
         var hashes = new byte[4096];

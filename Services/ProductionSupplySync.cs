@@ -4,7 +4,7 @@ using Fscm.Traceability.Models;
 
 namespace Fscm.Traceability.Services;
 
-public sealed record ProductionSupplyCursor(DateOnly From, byte[] Hashes);
+public sealed record ProductionSupplyCursor(DateOnly From, byte[] Hashes, bool IncludeProductionDate = false);
 public sealed record ProductionSupplyChanges(byte[] Digest, Dictionary<int, ProductionSupply[]> Replacements);
 
 public static class ProductionSupplySync
@@ -19,7 +19,10 @@ public static class ProductionSupplySync
     {
         if (cursor.From == default || cursor.Hashes is not { Length: 0 or Slots * Size })
             throw FactoryException.Validation("Phiên bản nguồn sản xuất không hợp lệ.");
-        return Compare(await service.DeliverySupplyAsync(cursor.From, ct), cursor.Hashes);
+        var rows = await service.DeliverySupplyAsync(cursor.From, ct);
+        // Older consumers also verify the hash of every field they deserialize.
+        return Compare(cursor.IncludeProductionDate ? rows : rows.Select(x => x with { ProductionDate = null }).ToArray(),
+            cursor.Hashes);
     }
 
     public static ProductionSupplyChanges Compare(ProductionSupply[] supply, byte[] previous)
