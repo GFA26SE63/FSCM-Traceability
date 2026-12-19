@@ -109,7 +109,11 @@ public sealed record ScheduledProduct(Guid ProductId, string Sku, string Product
 public sealed record ScheduledDay(DateOnly Date, int SkuCount, long CartonCount);
 public sealed record ProductionSchedule(DateOnly From, DateOnly To, long CartonCount, ScheduledDay[] Days, ScheduledProduct[] Products);
 public sealed record ProductionDistribution(Guid Id, Guid DestinationWarehouseId, int Quantity, DateOnly PlannedDispatchDate, DateOnly ReadyAtWarehouseDate, string Status = "Published");
-public sealed record ProductionSupply(Guid Id, Guid ProductId, Guid DestinationWarehouseId, int Quantity, DateOnly ReadyAtWarehouseDate, Guid PlanId, int Version, string Status, int PlannedQuantity, int ReceivedQuantity);
+public sealed record ProductionSupply(Guid Id, Guid ProductId, Guid DestinationWarehouseId, int Quantity, DateOnly ReadyAtWarehouseDate, Guid PlanId, int Version, string Status, int PlannedQuantity, int ReceivedQuantity)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? ProductionDate { get; init; }
+}
 
 public sealed record CreateDispatchNoteRequest(
     Guid DestinationWarehouseId,
