@@ -2,12 +2,12 @@ const $ = id => document.getElementById(id);
 const pagePath = location.pathname === '/master-data' && location.hash === '#factory-transport'
   ? '/master-data/transport' : location.pathname;
 let page = ({
-  '/production': 'production', '/production-schedules': 'production-schedules', '/issuance': 'issuance',
+  '/production': 'production', '/production-schedules': 'production-schedules', '/production-replenishments': 'replenishments', '/issuance': 'issuance',
   '/traceability': 'traceability', '/master-data': 'master-data', '/master-data/transport': 'master-transport',
   '/master-data/synchronization': 'master-sync', '/reports': 'reports'
 })[pagePath] || 'production';
 const pageTitles = {
-  production: 'Lô đã sản xuất', 'production-schedules': 'Lịch sản xuất', issuance: 'Phát hành đến kho',
+  production: 'Lô đã sản xuất', 'production-schedules': 'Lịch sản xuất', replenishments: 'Sản xuất bù hàng', issuance: 'Phát hành đến kho',
   traceability: 'Truy xuất nguồn gốc', 'master-data': 'Cấu hình line và quy chuẩn sản xuất',
   'master-transport': 'Xe và tài xế', 'master-sync': 'Đồng bộ dữ liệu', reports: 'Báo cáo nhà máy'
 };
@@ -35,11 +35,12 @@ function showPage() {
     $('nav-' + id).setAttribute('aria-current', id === page ? 'page' : 'false');
   }
   $('production-overview').hidden = page !== 'production';
-  $('stats').hidden = page === 'production-schedules' || masterPages.includes(page);
-  $('nav-production-group').open = page === 'production' || page === 'production-schedules';
+  $('stats').hidden = page === 'production-schedules' || page === 'replenishments' || masterPages.includes(page);
+  $('nav-production-group').open = page === 'production' || page === 'production-schedules' || page === 'replenishments';
   $('nav-master-data-group').open = masterPages.includes(page);
   if ($('breadcrumb-current')) $('breadcrumb-current').textContent = pageTitles[page];
   if (page === 'issuance') setIssuanceSubtab(currentIssuanceSubtab);
+  if (page === 'replenishments') run(loadReplenishments);
 }
 function signedIn(user) {
   if (pagePath === '/') page = user.offline || location.hash.startsWith('#batch=') ? 'production' : 'production-schedules';
@@ -149,6 +150,34 @@ function setIssuanceSubtab(tabName) {
 
   if (tabName === 'ready-pallets') loadReadyCartons();
   else if (tabName === 'dispatch-notes') loadDispatchNotes();
+}
+
+const replenishmentStatus = { Approved: ['Chờ sản xuất', 'badge-warning'], InProduction: ['Đang sản xuất', 'badge-info'] };
+async function loadReplenishments() {
+  if (!$('replenishments-table')) return;
+  try {
+    const [items] = await Promise.all([api('/api/replenishments'), batches.length ? null : refresh()]);
+    renderReplenishments(items);
+  } catch (error) {
+    const message = el('p', 'Không tải được yêu cầu sản xuất bù. ' + error.message, 'error');
+    message.setAttribute('role', 'alert');
+    $('replenishments-table').replaceChildren(message);
+  }
+}
+function renderReplenishments(items) {
+  if (!items.length) { $('replenishments-table').replaceChildren(el('p', 'Chưa có yêu cầu sản xuất bù đang chờ.', 'muted')); return; }
+  $('replenishments-table').replaceChildren(table(['Mã yêu cầu', 'Đơn / nguồn', 'SKU', 'Kho nhận', 'Số thùng', 'Trạng thái', 'Thao tác'], items.map(item => {
+    const [text, cls] = replenishmentStatus[item.status] || [item.status, 'badge-info'];
+    const actions = el('div', null, 'row-actions');
+    if (item.status === 'Approved') actions.append(button('Bắt đầu sản xuất', async () => { await api('/api/replenishments/' + item.id + '/start', 'POST'); await loadReplenishments(); }));
+    if (item.status === 'InProduction') {
+      const pendingBatch = replenishmentBatches.get(item.id);
+      actions.append(pendingBatch
+        ? button('Hoàn tất với lô ' + pendingBatch, async () => { await finishReplenishmentBatch({ item, onDone: loadReplenishments }); })
+        : button('Tạo lô & hoàn tất', () => startReplenishmentBatch(item, loadReplenishments)));
+    }
+    return [code(item.code), item.orderCode || 'Tạo thủ công' + (item.reason ? ' · ' + item.reason : ''), `${item.sku} · ${item.productName}`, `${item.warehouseCode}`, `${item.quantity} thùng`, el('span', text, 'badge ' + cls), actions];
+  })));
 }
 
 async function refresh() {
@@ -621,6 +650,7 @@ if ($('mapping-reset')) $('mapping-reset').onclick = () => run(() => chooseMappi
 if ($('tab-ready-pallets')) $('tab-ready-pallets').onclick = () => setIssuanceSubtab('ready-pallets');
 if ($('tab-dispatch-notes')) $('tab-dispatch-notes').onclick = () => setIssuanceSubtab('dispatch-notes');
 if ($('tab-batch-list')) $('tab-batch-list').onclick = () => setIssuanceSubtab('batch-list');
+if ($('btn-refresh-replenishments')) $('btn-refresh-replenishments').onclick = () => run(loadReplenishments);
 
 if ($('ready-search')) $('ready-search').oninput = () => renderReadyCartons();
 if ($('ready-sort')) $('ready-sort').onchange = () => renderReadyCartons();

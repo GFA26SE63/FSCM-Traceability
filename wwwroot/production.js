@@ -2,6 +2,9 @@
 let scheduleEntry = null;
 let availablePlans = [], productionPlanProduct = null, productionPlanLoad = 0;
 let loadingPlans = false, stalePlan = false;
+// Yêu cầu sản xuất bù đang tạo lô; lô đã cấp mã nhưng chưa báo hoàn tất được giữ lại để thử hoàn tất lại, không tạo lô trùng.
+let replenishmentContext = null;
+const replenishmentBatches = new Map();
 const productionToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
 const supplementReasons = { replacement: 'Bù hàng thiếu hoặc hỏng tại kho', reserve: 'Sản xuất dự phòng' };
 
@@ -102,6 +105,45 @@ function showProductionForm(entry) {
   else $('btn-pick-production-sku').focus();
 }
 
+/** Mở biểu mẫu "Tạo lô thủ công" với SKU và số thùng của yêu cầu bù; lô cấp xong sẽ tự báo hoàn tất yêu cầu. */
+async function startReplenishmentBatch(item, onDone) {
+  {
+    await loadProductStandards();
+    if (!standardsReady) throw new Error($('standards-status').textContent);
+    const product = catalogProducts.find(p => p.sku === item.sku && p.status === 'Published');
+    const line = product && Array.from($('production-line').options).map(option => option.value)
+      .find(value => getAllowedSkusForLine(value).some(p => p.id === product.id));
+    if (!line) throw new Error('SKU ' + item.sku + ' chưa có quy chuẩn đóng gói hoặc chưa được phép sản xuất trên line nào. Kiểm tra trong Master Data.');
+    showProductionForm(null);
+    replenishmentContext = { item, onDone };
+    $('production-line').value = line;
+    renderSkuOptionsForLine();
+    setProductionSku(product.id);
+    $('production-title').textContent = 'Tạo lô cho yêu cầu ' + item.code;
+    $('production-caption').textContent = 'Sản xuất bù ' + item.quantity + ' thùng cho kho ' + item.warehouseCode;
+    const count = $('production-carton-count');
+    count.value = Math.min(item.quantity, Number(count.max) || item.quantity);
+    updateProductionExpiry();
+    total();
+  }
+}
+
+async function finishReplenishmentBatch(ctx, batchId) {
+  let batchCode = replenishmentBatches.get(ctx.item.id);
+  try {
+    if (!batchCode) {
+      batchCode = (await api('/api/batches/' + encodeURIComponent(batchId))).batch.code;
+      replenishmentBatches.set(ctx.item.id, batchCode);
+    }
+    await api('/api/replenishments/' + ctx.item.id + '/complete', 'POST', { factoryBatchCode: batchCode });
+    replenishmentBatches.delete(ctx.item.id);
+    notice('Đã cấp mã lô ' + batchCode + ' và hoàn tất yêu cầu ' + ctx.item.code + '.');
+  } catch (error) {
+    notice('Lô ' + (batchCode || '') + ' đã được cấp mã nhưng yêu cầu ' + ctx.item.code + ' chưa hoàn tất. Bấm "Hoàn tất với lô" để thử lại. ' + error.message, true);
+  }
+  await ctx.onDone();
+}
+
 function openScheduleProduction(p, day, trigger) {
   return run(async () => {
     await loadProductStandards();
@@ -165,6 +207,7 @@ function initProductionForm() {
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
   dialog.addEventListener('close', () => {
     scheduleEntry = null;
+    replenishmentContext = null;
     if (stalePlan && loadProductionSchedules) void loadProductionSchedules();
   });
   form.oninput = () => {
@@ -208,10 +251,11 @@ function submitProduction(event) {
     data.expectedPublishedVersion = plan.publishedVersion;
     data.supplementalCartonCount = split.extra;
     if (split.extra) {
-      data.supplementReason = $('supplement-reason').value;
+      data.supplementReason = $('supplement-reason').value || (replenishmentContext ? 'replacement' : '');
       if (!Object.hasOwn(supplementReasons, data.supplementReason)) return productionError('Chọn lý do sản xuất bổ sung.');
       const reference = $('supplement-reference').value.trim();
       if (reference) data.supplementReference = reference;
+      else if (replenishmentContext) data.supplementReference = replenishmentContext.item.code;
     }
   }
   return run(async () => {
@@ -233,7 +277,9 @@ function submitProduction(event) {
       return productionError(error.message);
     }
     operation = null;
+    const replenishment = replenishmentContext;
     $('schedule-production-dialog').close();
+    if (replenishment) return finishReplenishmentBatch(replenishment, result.id);
     try {
       if (loadProductionSchedules) {
         await loadProductionSchedules();

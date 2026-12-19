@@ -17,6 +17,9 @@ public interface IFscmGateway
     Task<FscmWarehouse[]> WarehousesAsync(string accessToken, CancellationToken ct);
     Task<Guid[]> HeldProductionIdsAsync(Guid[] batchIds, CancellationToken ct);
     Task<WarehouseShortage[]> ReceiptShortagesAsync(Guid receiptId, string accessToken, CancellationToken ct);
+    Task<FactoryReplenishment[]> ReplenishmentsAsync(CancellationToken ct);
+    Task<FactoryReplenishment> StartReplenishmentAsync(Guid id, CancellationToken ct);
+    Task<FactoryReplenishment> CompleteReplenishmentAsync(Guid id, string factoryBatchCode, CancellationToken ct);
 }
 
 public sealed class FscmGateway(HttpClient http, IConfiguration configuration, PublishedScheduleCache? schedules = null) : IFscmGateway
@@ -97,6 +100,20 @@ public sealed class FscmGateway(HttpClient http, IConfiguration configuration, P
     public Task<FscmWarehouse[]> WarehousesAsync(string token, CancellationToken ct) => Send<FscmWarehouse[]>(HttpMethod.Get, "api/v1/warehouses", null, token, ct);
     public Task<WarehouseShortage[]> ReceiptShortagesAsync(Guid receiptId, string token, CancellationToken ct) =>
         Send<WarehouseShortage[]>(HttpMethod.Get, $"api/v1/warehouse-documents/{receiptId}/receipt-reports", null, token, ct);
+
+    private string ReplenishmentKey()
+    {
+        var key = configuration["Integration:ApiKey"];
+        return string.IsNullOrWhiteSpace(key) || key.Length < 32
+            ? throw new FactoryException(503, "Chưa cấu hình khóa kết nối yêu cầu sản xuất bù với FSCM.") : key;
+    }
+    public Task<FactoryReplenishment[]> ReplenishmentsAsync(CancellationToken ct) =>
+        Send<FactoryReplenishment[]>(HttpMethod.Get, "api/v1/factory-traceability/replenishments", null, null, ct, integrationKey: ReplenishmentKey());
+    public Task<FactoryReplenishment> StartReplenishmentAsync(Guid id, CancellationToken ct) =>
+        Send<FactoryReplenishment>(HttpMethod.Post, $"api/v1/factory-traceability/replenishments/{id}/start", null, null, ct, integrationKey: ReplenishmentKey());
+    public Task<FactoryReplenishment> CompleteReplenishmentAsync(Guid id, string factoryBatchCode, CancellationToken ct) =>
+        Send<FactoryReplenishment>(HttpMethod.Post, $"api/v1/factory-traceability/replenishments/{id}/complete",
+            new CompleteReplenishment(factoryBatchCode), null, ct, integrationKey: ReplenishmentKey());
 
     public async Task<Guid[]> HeldProductionIdsAsync(Guid[] batchIds, CancellationToken ct)
     {

@@ -10,8 +10,8 @@
     <script src="/reports.js?v=factory-reports-5" defer></script>
     <script src="/transport.js?v=2" defer></script>
     <script src="/schedules.js?v=2" defer></script>
-    <script src="/production.js?v=1" defer></script>
-    <script src="/app.js?v=factory-ui-1217" defer></script>
+    <script src="/production.js?v=2" defer></script>
+    <script src="/app.js?v=factory-ui-1219" defer></script>
   </head>
   <body>
     <header>
@@ -32,6 +32,7 @@
           <div class="nav-submenu">
             <a id="nav-production-schedules" href="/production-schedules">Lịch sản xuất</a>
             <a id="nav-production" href="/production">Lô đã sản xuất</a>
+            <a id="nav-replenishments" href="/production-replenishments">Sản xuất bù hàng</a>
           </div>
         </details>
         <a id="nav-issuance" href="/issuance"><span class="nav-index">02</span><span>Phát hành đến kho</span></a>
@@ -328,6 +329,17 @@
             <p class="muted">Danh sách 100 lô sản xuất gần nhất tại nhà máy. Bấm &quot;Xem chi tiết&quot; để tra cứu mapping carton và serial sản phẩm.</p>
             <div id="batches" class="table-wrap"></div>
           </div>
+        </section>
+        <section id="replenishments" class="panel workflow-section" hidden>
+          <div class="section-title">
+            <div>
+              <span class="eyebrow">01 · SẢN XUẤT</span>
+              <h2>Sản xuất bù hàng</h2>
+            </div>
+            <button type="button" id="btn-refresh-replenishments" class="btn-sm">Làm mới</button>
+          </div>
+          <p class="muted">Yêu cầu sản xuất bù do kho tạo trên portal FSCM và đã được duyệt: số thùng cần sản xuất cho từng kho. Sau khi sản xuất, chọn lô tương ứng rồi lập phiếu xuất xưởng như bình thường để hàng về kho.</p>
+          <div id="replenishments-table" class="table-wrap"></div>
         </section>
         <dialog id="batch-dialog" aria-labelledby="batch-title">
           <div class="dialog-header">

@@ -110,6 +110,20 @@ public sealed class Program
         admin.MapGet("/catalog/products", async (HttpContext c, FactorySkuMasterService master, CancellationToken ct) =>
             await master.ProductsAsync(await Token(c), FactoryOfflineAccess.IsOffline(c), ct)).WithMetadata(offline);
         admin.MapGet("/catalog/warehouses", async (HttpContext c, IFscmGateway gateway, CancellationToken ct) => await gateway.WarehousesAsync(await Token(c), ct));
+        admin.MapGet("/replenishments", (IFscmGateway gateway, CancellationToken ct) => gateway.ReplenishmentsAsync(ct));
+        admin.MapPost("/replenishments/{id:guid}/start", (Guid id, IFscmGateway gateway, CancellationToken ct) =>
+            gateway.StartReplenishmentAsync(id, ct));
+        admin.MapPost("/replenishments/{id:guid}/complete", async (Guid id, CompleteReplenishment request, FactoryDbContext db,
+            IFscmGateway gateway, CancellationToken ct) =>
+        {
+            var bid = request.FactoryBatchCode?.Trim();
+            if (string.IsNullOrEmpty(bid)) throw new FactoryException(400, "Cần chọn lô sản xuất cho yêu cầu bù.");
+            var item = (await gateway.ReplenishmentsAsync(ct)).FirstOrDefault(row => row.Id == id)
+                ?? throw FactoryException.NotFound("Không tìm thấy yêu cầu sản xuất bù đang mở.");
+            if (!await db.Set<FactoryProductionBatch>().AnyAsync(batch => batch.Code == bid && batch.Sku == item.Sku, ct))
+                throw new FactoryException(400, "Lô không tồn tại tại nhà máy hoặc không cùng SKU với yêu cầu bù.");
+            return await gateway.CompleteReplenishmentAsync(id, bid, ct);
+        });
         admin.MapGet("/reports/dispatches", (DateOnly from, DateOnly to, Guid? warehouseId, FactoryReportService reports, CancellationToken ct) =>
             reports.DispatchesAsync(from, to, warehouseId, ct));
         admin.MapGet("/reports/production", (DateOnly from, DateOnly to, string? line, FactoryReportService reports, CancellationToken ct) =>
@@ -216,6 +230,7 @@ public sealed class Program
         }
         app.MapGet("/production", AppShell).WithMetadata(offline);
         app.MapGet("/production-schedules", AppShell);
+        app.MapGet("/production-replenishments", AppShell);
         app.MapGet("/issuance", AppShell);
         app.MapGet("/traceability", AppShell);
         app.MapGet("/master-data", AppShell);
