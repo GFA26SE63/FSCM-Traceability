@@ -43,6 +43,11 @@ public sealed record FscmUser(Guid Id, string Email, string FullName, string Rol
 public sealed record FscmSession(string AccessToken, DateTimeOffset AccessTokenExpiresAt, string RefreshToken, DateTimeOffset RefreshTokenExpiresAt, FscmUser User);
 public sealed record FscmProduct(Guid Id, string Sku, string Name, string Status, int ShelfLifeHours = 0, DateTimeOffset? UpdatedAt = null);
 public sealed record FscmWarehouse(Guid Id, string Code, string Name, bool IsActive);
+/// <summary>Yêu cầu sản xuất bù đã duyệt tại FSCM; Quantity tính theo thùng.</summary>
+public sealed record FactoryReplenishment(Guid Id, string Code, string Source, Guid? ClaimId, string? OrderCode, string Sku,
+    string ProductName, Guid WarehouseId, string WarehouseCode, decimal Quantity, string Status, string? Reason,
+    string? Note, string? ReviewNote, string? FactoryBatchCode, DateTimeOffset CreatedAt, DateTimeOffset? ReviewedAt, int Version);
+public sealed record CompleteReplenishment(string FactoryBatchCode);
 public sealed record ProductPage(FscmProduct[] Items, int TotalCount, int Page, int PageSize);
 public sealed record LoginRequest(string Identifier, string Password);
 /// <summary>Dispatch from the batch dialog. Vehicle and driver are required, the same as a dispatch note (PXN).</summary>
