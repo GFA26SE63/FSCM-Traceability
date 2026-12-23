@@ -13,7 +13,8 @@ namespace Fscm.Traceability.Services;
 public sealed class PublishedScheduleCache(PublishedScheduleCheckpoint? checkpoint = null)
 {
     private sealed record Delta(string Publication, Dictionary<DateOnly, string> Months,
-        Dictionary<DateOnly, PublishedScheduleLine[]> Changed, DateOnly[] Removed);
+        Dictionary<DateOnly, PublishedScheduleLine[]> Changed, DateOnly[] Removed,
+        Dictionary<DateOnly, DateOnly[]>? PartialMonths = null);
     private sealed record Snapshot(string Scope, string Publication, Dictionary<DateOnly, string> Months,
         Dictionary<DateOnly, PublishedScheduleLine[]> Rows, PublishedSchedule Feed);
 
@@ -54,7 +55,7 @@ public sealed class PublishedScheduleCache(PublishedScheduleCheckpoint? checkpoi
             var next = Merge(scope, previous, delta);
             current = next;
             if (checkpoint is not null)
-                await checkpoint.WriteAsync(scope, new Delta(next.Publication, next.Months, next.Rows, []), ct);
+                await checkpoint.WriteAsync(scope, new Delta(next.Publication, next.Months, next.Rows, [], next.Feed.PartialMonths), ct);
             return Copy(next.Feed);
         }
         catch (HttpRequestException) { throw FactoryException.FscmUnavailable(); }
@@ -98,10 +99,15 @@ public sealed class PublishedScheduleCache(PublishedScheduleCheckpoint? checkpoi
                 group.Select(x => x.ScheduleId).Distinct().Count() != 1 ||
                 group.Select(x => x.WarehouseId).Distinct().Count() != group.Count()))
             throw Invalid();
-        return new(scope, delta.Publication, delta.Months, rows, new(months, lines));
+        // Coverage comes with every delta, even when only zero-quantity days
+        // were added and the hashes of the monthly rows have not changed.
+        var feed = new PublishedSchedule(months, lines, delta.PartialMonths);
+        feed.CoveredDays();
+        return new(scope, delta.Publication, delta.Months, rows, feed);
     }
 
-    private static PublishedSchedule Copy(PublishedSchedule feed) => new([.. feed.Months], [.. feed.Lines]);
+    private static PublishedSchedule Copy(PublishedSchedule feed) => new([.. feed.Months], [.. feed.Lines],
+        feed.PartialMonths?.ToDictionary(x => x.Key, x => x.Value.ToArray()));
     private static FactoryException Invalid() => new(502, "FSCM trả dữ liệu thay đổi lịch sản xuất không hợp lệ.");
 }
 

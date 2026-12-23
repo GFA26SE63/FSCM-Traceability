@@ -11,9 +11,8 @@ public sealed partial class ProductionService
     {
         await source.Database.ExecuteSqlRawAsync("LOCK TABLE \"FACTORY_PRODUCTION_SCHEDULE\" IN SHARE ROW EXCLUSIVE MODE", ct);
         var feed = await fscm.ActiveProductionSchedulesAsync(ct);
-        var months = feed.Months?.ToHashSet();
-        if (months is null || feed.Lines is null || months.Any(x => x.Day != 1) ||
-            feed.Lines.Any(x => x is null || !months.Contains(PeriodStart("month", x.Date)) || x.CartonCount <= 0 ||
+        var covered = feed.CoveredDays();
+        if (feed.Lines.Any(x => x.CartonCount <= 0 ||
                 x.ProductId == Guid.Empty || x.WarehouseId == Guid.Empty || x.ScheduleId == Guid.Empty || x.DistributionId == Guid.Empty ||
                 x.PlannedDispatchDate < x.Date || x.ReadyAtWarehouseDate < x.PlannedDispatchDate) ||
             feed.Lines.Select(x => x.DistributionId).Distinct().Count() != feed.Lines.Length)
@@ -60,12 +59,12 @@ public sealed partial class ProductionService
             plan.UpdatedByUserId = Guid.Empty;
         }
 
-        // An approved month owns all of its days, even with zero demand. Legacy weekly/monthly
-        // totals cannot be prorated safely, so retire a release as a whole on first overlap.
+        // Retire legacy releases only on an actual intersection with the published days.
+        // Weekly/monthly/yearly totals cannot be prorated safely on partial overlap.
         foreach (var plan in existing)
         {
             if (active.Contains(plan.Id) || plan.PublishedVersion == 0 || plan.Status == "Cancelled" ||
-                (!plan.IsMasterPlan && !OverlapsMasterMonth(plan, months))) continue;
+                (!plan.IsMasterPlan && !OverlapsMasterSchedule(plan, covered))) continue;
             plan.Status = "Cancelled";
             plan.PublishedVersion = ++plan.Version;
             plan.PublishedCartonCount = 0;
@@ -77,12 +76,11 @@ public sealed partial class ProductionService
         return feed;
     }
 
-    private static bool OverlapsMasterMonth(FactoryProductionSchedule plan, HashSet<DateOnly> months)
+    private static bool OverlapsMasterSchedule(FactoryProductionSchedule plan, HashSet<DateOnly> covered)
     {
-        var first = PeriodStart("month", plan.StartDate);
-        if (months.Contains(first)) return true;
-        if (plan.Period == "week")
-            return months.Contains(PeriodStart("month", plan.StartDate.AddDays(Math.Min(6, DateOnly.MaxValue.DayNumber - plan.StartDate.DayNumber))));
-        return plan.Period == "year" && Enumerable.Range(1, 11).Any(offset => months.Contains(first.AddMonths(offset)));
+        var last = PeriodEnd(plan.Period, plan.StartDate);
+        for (var day = plan.StartDate.DayNumber; day <= last.DayNumber; day++)
+            if (covered.Contains(DateOnly.FromDayNumber(day))) return true;
+        return false;
     }
 }
