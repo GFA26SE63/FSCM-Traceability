@@ -604,13 +604,14 @@ test('lot detail shows actual quantities without treating a historic standard as
   assert.doesNotMatch(app.nodes['batch-detail'].textContent, /PID-/);
 });
 
-test('batch list and detail dialog offer whole-batch QR sheets', async () => {
+test('batch list and detail offer a single sheet with batch and carton labels', async () => {
   const app = await setup('', '/issuance'); await app.run('refresh()');
-  const listLink = findLink(app.nodes.batches, 'In QR lô');
-  assert.ok(listLink); assert.equal(listLink.href, '/api/batches/' + batchId + '/labels'); assert.equal(listLink.target, '_blank');
+  const listLink = findLink(app.nodes.batches, 'In QR lô và thùng carton');
+  assert.ok(listLink); assert.equal(listLink.href, '/api/batches/' + batchId + '/labels?cartons=true'); assert.equal(listLink.target, '_blank');
+  assert.equal(findLink(app.nodes.batches, 'In QR lô'), undefined);
   assert.ok(find(app.nodes.batches, 'Xem chi tiết'));
   await app.run(`openBatch('${batchId}')`);
-  assert.equal(findLink(app.nodes['batch-detail'], 'In QR lô').href, '/api/batches/' + batchId + '/labels');
+  assert.equal(findLink(app.nodes['batch-detail'], 'In QR lô'), undefined);
   assert.equal(findLink(app.nodes['batch-detail'], 'In QR lô và thùng carton').href, '/api/batches/' + batchId + '/labels?cartons=true');
 });
 

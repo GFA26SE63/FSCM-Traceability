@@ -1616,6 +1616,50 @@ input[readonly] {
 #dispatch-detail-content .error {
   color: #982f27;
 }
+#dispatch-detail-content,
+.dispatch-reconciliation,
+.dispatch-reconciliation-group,
+.dispatch-replacement-form {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.dispatch-reconciliation:empty { display: none; }
+#dispatch-detail-content > h3,
+.dispatch-reconciliation > h3,
+.dispatch-reconciliation-group > :is(h4, p),
+.dispatch-replacement-form > p {
+  margin: 0;
+}
+.dispatch-reconciliation-group > button,
+.dispatch-reconciliation > button {
+  justify-self: start;
+}
+.dispatch-reconciliation-group + .dispatch-reconciliation-group {
+  padding-top: 16px;
+  border-top: 1px solid #e4ecee;
+}
+.dispatch-replacement-form {
+  padding: 16px;
+  border: 1px solid #e4ecee;
+  border-radius: 8px;
+  background: #f7fafb;
+}
+.dispatch-replacement-form p.transport-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.dispatch-replacement-actions {
+  justify-content: flex-end;
+  border-top: 1px solid #e4ecee;
+  padding-top: 12px;
+}
+@media (max-width: 600px) {
+  .dispatch-replacement-form { padding: 12px; }
+  .dispatch-replacement-actions { justify-content: flex-start; }
+}
 #packaging-notice:not(:empty),
 #line-sku-notice:not(:empty),
 #standards-status:not([hidden]) {
