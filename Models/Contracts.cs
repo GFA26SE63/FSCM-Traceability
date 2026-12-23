@@ -94,7 +94,38 @@ public sealed record ReadyCartonBatch(Guid BatchId, string BatchCode, string Sku
 {
     public int SupplementalCartonCount { get; init; }
 }
-public sealed record PublishedSchedule(DateOnly[] Months, PublishedScheduleLine[] Lines);
+public sealed record PublishedSchedule(DateOnly[] Months, PublishedScheduleLine[] Lines,
+    Dictionary<DateOnly, DateOnly[]>? PartialMonths = null)
+{
+    // A covered day can have zero cartons. Absence of a partial entry means the
+    // entire month is authoritative, including feeds from older FSCM deployments.
+    internal HashSet<DateOnly> CoveredDays()
+    {
+        static FactoryException Invalid() => new(502, "Phạm vi lịch sản xuất từ FSCM không hợp lệ.");
+        if (Months is null || Lines is null || Months.Any(m => m.Day != 1) ||
+            Months.Distinct().Count() != Months.Length || PartialMonths?.Keys.Except(Months).Any() == true)
+            throw Invalid();
+
+        var covered = new HashSet<DateOnly>();
+        foreach (var month in Months)
+        {
+            if (PartialMonths?.TryGetValue(month, out var days) == true)
+            {
+                if (days is not { Length: > 0 }) throw Invalid();
+                foreach (var date in days)
+                    if (date.Year != month.Year || date.Month != month.Month || !covered.Add(date))
+                        throw Invalid();
+            }
+            else
+            {
+                var length = DateTime.DaysInMonth(month.Year, month.Month);
+                for (var day = 0; day < length; day++) covered.Add(month.AddDays(day));
+            }
+        }
+        if (Lines.Any(x => x is null || !covered.Contains(x.Date))) throw Invalid();
+        return covered;
+    }
+}
 public sealed record PublishedScheduleLine(DateOnly Date, Guid ProductId, string Sku, string ProductName,
     Guid WarehouseId, string WarehouseCode, string WarehouseName, int CartonCount, Guid ScheduleId, Guid DistributionId,
     DateOnly PlannedDispatchDate, DateOnly ReadyAtWarehouseDate);

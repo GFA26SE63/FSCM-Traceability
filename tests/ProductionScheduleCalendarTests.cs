@@ -67,14 +67,31 @@ public sealed class ProductionScheduleCalendarTests
             var existing = Legacy("day", day);
             var unrelated = Legacy("month", new(2027, 12, 1));
             var emptyMonth = Legacy("month", new(2028, 4, 1));
-            db.AddRange(existing, unrelated, emptyMonth, Legacy("year", new(2028, 1, 1)), Legacy("week", new(2028, 1, 31)));
+            var earlyWeek = Legacy("week", new(2028, 1, 31));
+            var earlyDay = Legacy("day", day.AddDays(-2));
+            var zeroDay = Legacy("day", day.AddDays(-1));
+            var lateWeek = Legacy("week", day.AddDays(-1));
+            var fullMonth = Legacy("month", new(2028, 2, 1));
+            var fullYear = Legacy("year", new(2028, 1, 1));
+            db.AddRange(existing, unrelated, emptyMonth, fullYear, earlyWeek, earlyDay, zeroDay, lateWeek, fullMonth);
             await db.SaveChangesAsync();
 
             var schedule = Guid.NewGuid();
             stub.Publish(stub.Line(day, schedule, stub.WarehouseA, 10), stub.Line(day, schedule, stub.WarehouseB, 20),
                 stub.Line(day.AddDays(1), Guid.NewGuid(), stub.WarehouseA, 3),
                 stub.Line(day.AddDays(10), Guid.NewGuid(), stub.WarehouseB, 4));
-            stub.Schedule = stub.Schedule with { Months = [..stub.Schedule.Months, emptyMonth.StartDate] };
+            stub.Schedule = stub.Schedule with
+            {
+                Months = [..stub.Schedule.Months, emptyMonth.StartDate],
+                PartialMonths = new() { [fullMonth.StartDate] = [zeroDay.StartDate, day] }
+            };
+            var partialSupply = await service.DeliverySupplyAsync(day, default);
+            foreach (var legacy in new[] { earlyWeek, earlyDay })
+                Assert.Equal(100, partialSupply.Single(x => x.Id == legacy.Id).Quantity);
+            foreach (var legacy in new[] { zeroDay, lateWeek, fullMonth, fullYear })
+                Assert.Equal("Cancelled", partialSupply.Single(x => x.Id == legacy.Id).Status);
+
+            stub.Schedule = stub.Schedule with { PartialMonths = null };
             var month = await service.SchedulesAsync("month", day, default);
             Assert.Equal(day, month.To);
             Assert.Equal(30, month.CartonCount);

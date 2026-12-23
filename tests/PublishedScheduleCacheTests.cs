@@ -19,8 +19,10 @@ public sealed class PublishedScheduleCacheTests
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows, JsonSerializerOptions.Web)));
 
     private static HttpResponseMessage Delta(char version, Dictionary<DateOnly, string> months,
-        Dictionary<DateOnly, PublishedScheduleLine[]> changed, params DateOnly[] removed) =>
-        new(HttpStatusCode.OK) { Content = JsonContent.Create(new { publication = new string(version, 64), months, changed, removed }) };
+        Dictionary<DateOnly, PublishedScheduleLine[]> changed, DateOnly[]? removed = null,
+        Dictionary<DateOnly, DateOnly[]>? partialMonths = null) =>
+        new(HttpStatusCode.OK) { Content = JsonContent.Create(new
+            { publication = new string(version, 64), months, changed, removed = removed ?? [], partialMonths }) };
 
     private static FscmGateway Gateway(HttpClient http, PublishedScheduleCache cache, string key = Key) =>
         new(http, new ConfigurationBuilder().AddInMemoryCollection(
@@ -35,7 +37,7 @@ public sealed class PublishedScheduleCacheTests
             Delta('A', new() { [Jan] = Digest(Line), [Feb] = Digest(feb) }, new() { [Jan] = [Line], [Feb] = [feb] }),
             new(HttpStatusCode.NoContent),
             Delta('B', new() { [Jan] = Digest(), [Feb] = Digest(feb) }, new() { [Jan] = [] }),
-            Delta('C', new() { [Jan] = Digest() }, [], Feb));
+            Delta('C', new() { [Jan] = Digest() }, [], [Feb]));
         var cache = new PublishedScheduleCache();
         using var http = new HttpClient(handler) { BaseAddress = new("https://fscm.test/") };
         var initial = await Gateway(http, cache).ActiveProductionSchedulesAsync(default);
@@ -49,6 +51,32 @@ public sealed class PublishedScheduleCacheTests
         Assert.Equal([Jan], retired.Months);
         Assert.Empty(retired.Lines);
         Assert.Equal([null, new string('A', 64), new string('A', 64), new string('B', 64)], handler.Cursors);
+    }
+
+    [Fact]
+    public async Task Partial_publications_replace_coverage_even_when_the_same_lines_are_reused()
+    {
+        var months = new Dictionary<DateOnly, string> { [Jan] = Digest(Line) };
+        var handler = new Handler(
+            Delta('A', months, new() { [Jan] = [Line] }, partialMonths: new() { [Jan] = [Jan] }),
+            new(HttpStatusCode.NoContent),
+            Delta('B', months, [], partialMonths: new() { [Jan] = [Jan, Jan.AddDays(1)] }),
+            Delta('C', months, [], partialMonths: new() { [Jan] = [Jan.AddDays(1)] }), // Missing line date.
+            Delta('D', months, [], partialMonths: new() { [Jan] = [Jan, Feb] }), // Wrong month.
+            Delta('E', months, [], partialMonths: new() { [Feb] = [Feb] }), // Unknown month.
+            new(HttpStatusCode.NoContent),
+            Delta('F', months, []));
+        using var http = new HttpClient(handler) { BaseAddress = new("https://fscm.test/") };
+        var gateway = Gateway(http, new PublishedScheduleCache());
+        Task<PublishedSchedule> Read() => gateway.ActiveProductionSchedulesAsync(default);
+        var initial = await Read();
+        initial.PartialMonths![Jan][0] = Feb;
+        Assert.Equal([Jan], (await Read()).PartialMonths![Jan]);
+        Assert.Equal([Jan, Jan.AddDays(1)], (await Read()).PartialMonths![Jan]);
+        for (var i = 0; i < 3; i++)
+            Assert.Equal(502, (await Assert.ThrowsAsync<FactoryException>(Read)).Status);
+        Assert.Equal([Jan, Jan.AddDays(1)], (await Read()).PartialMonths![Jan]);
+        Assert.Null((await Read()).PartialMonths);
     }
 
     [Fact]
@@ -102,7 +130,8 @@ public sealed class PublishedScheduleCacheTests
                 ScheduleId = Guid.NewGuid(), DistributionId = Guid.NewGuid() };
             var updated = Line with { CartonCount = 22 };
             var handler = new Handler(
-                Delta('A', new() { [Jan] = Digest(Line), [Feb] = Digest(feb) }, new() { [Jan] = [Line], [Feb] = [feb] }),
+                Delta('A', new() { [Jan] = Digest(Line), [Feb] = Digest(feb) }, new() { [Jan] = [Line], [Feb] = [feb] },
+                    partialMonths: new() { [Jan] = [Jan, Jan.AddDays(3)] }),
                 new(HttpStatusCode.NoContent),
                 Delta('B', new() { [Jan] = Digest(updated), [Feb] = Digest(feb) }, new() { [Jan] = [updated] }),
                 new(HttpStatusCode.ServiceUnavailable), new(HttpStatusCode.NoContent),
@@ -116,7 +145,9 @@ public sealed class PublishedScheduleCacheTests
             var persisted = await File.ReadAllBytesAsync(file.FullName);
             Assert.DoesNotContain(Line.Sku, System.Text.Encoding.UTF8.GetString(persisted));
             Assert.DoesNotContain(Key, System.Text.Encoding.UTF8.GetString(persisted));
-            Assert.Equal([Line, feb], (await Restart()).Lines);
+            var restarted = await Restart();
+            Assert.Equal([Line, feb], restarted.Lines);
+            Assert.Equal([Jan, Jan.AddDays(3)], restarted.PartialMonths![Jan]);
             Assert.Equal([updated, feb], (await Restart()).Lines);
             Assert.Equal(503, (await Assert.ThrowsAsync<FactoryException>(Restart)).Status);
             Assert.Equal([updated, feb], (await Restart()).Lines);
