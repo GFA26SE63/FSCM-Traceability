@@ -134,8 +134,8 @@ function badge(statusKey) {
   return el('span', meta.text, 'badge ' + meta.badge);
 }
 function palletLabelsUrl(palletCode) { return '/api/pallets/' + encodeURIComponent(palletCode) + '/labels'; }
-function batchLabelUrl(id, cartons = false) { return '/api/batches/' + encodeURIComponent(id) + '/labels' + (cartons ? '?cartons=true' : ''); }
-function batchActions(id) { const actions = el('div', null, 'row-actions'); actions.append(button('Xem chi tiết', () => openBatch(id)), link('In QR lô', batchLabelUrl(id))); return actions; }
+function batchLabelUrl(id) { return '/api/batches/' + encodeURIComponent(id) + '/labels?cartons=true'; }
+function batchActions(id) { const actions = el('div', null, 'row-actions'); actions.append(button('Xem chi tiết', () => openBatch(id)), link('In QR lô và thùng carton', batchLabelUrl(id))); return actions; }
 function warehouseName(id) { return warehouses.find(w => w.id === id)?.name || 'Chưa phát hành'; }
 
 function setIssuanceSubtab(tabName) {
@@ -396,7 +396,7 @@ function renderDispatchNote(data) {
       el('span', pStatusText, 'badge ' + pBadgeClass), shortageSummary(p.receiptReconciliation), showCartons];
   })));
   appendReceiptSupplements(content, data.pallets);
-  const reconciliation = el('section', null, 'panel');
+  const reconciliation = el('section', null, 'panel dispatch-reconciliation');
   content.append(reconciliation);
   void showReplacementProgress(data, reconciliation);
 }
@@ -439,7 +439,7 @@ async function showReplacementProgress(data, section) {
       section.append(dispatchDetailButton(overview.originalDispatchId, 'Xem PXN gốc ' + overview.originalDispatchCode));
     }
     for (const row of rows) {
-      const group = el('div');
+      const group = el('div', null, 'dispatch-reconciliation-group');
       const sourceLine = data.pallets.find(p => p.palletId === row.originalPalletId);
       group.append(el('h4', [sourceLine?.sku, sourceLine?.batchCode, 'PNK gốc ' + row.receiptCode].filter(Boolean).join(' · ')));
       group.append(el('p', `Thiếu ban đầu: ${row.initialShortage} · Đã xuất bù: ${row.dispatched} · Kho đã nhập bổ sung: ${row.received} · Còn thiếu: ${row.outstanding} thùng`));
@@ -454,7 +454,19 @@ async function showReplacementProgress(data, section) {
       }
       if (!data.note.originalDispatchId && row.availableToDispatch > 0) {
         const pallet = data.pallets.find(p => p.palletId === row.originalPalletId);
-        if (pallet) group.append(button('Tạo phiếu xuất bù', () => showReplacementForm(data.note, row, pallet, group), 'primary'));
+        if (pallet) {
+          const create = button('Tạo phiếu xuất bù', async () => {
+            create.hidden = true;
+            try {
+              await showReplacementForm(data.note, row, pallet, group, create);
+            } catch (error) {
+              create.hidden = false;
+              create.focus();
+              throw error;
+            }
+          }, 'primary');
+          group.append(create);
+        }
       }
       section.append(group);
     }
@@ -463,14 +475,25 @@ async function showReplacementProgress(data, section) {
   }
 }
 
-async function showReplacementForm(note, row, originalPallet, group) {
+async function showReplacementForm(note, row, originalPallet, group, create) {
   if (group.querySelector('form')) return;
   const candidates = (await api('/api/cartons/ready')).filter(item => item.sku === originalPallet.sku);
-  const form = el('form', null, 'dispatch-form');
+  const form = el('form', null, 'dispatch-replacement-form');
+  const actions = el('div', null, 'row-actions dispatch-replacement-actions');
+  const cancel = el('button', 'Đóng');
+  cancel.type = 'button';
+  cancel.onclick = () => {
+    form.remove();
+    create.hidden = false;
+    create.focus();
+  };
   form.append(el('p', 'Kho nhận: ' + note.destinationWarehouseName + ' · Có thể xuất thêm ' + row.availableToDispatch + ' thùng'));
   if (!candidates.length) {
     form.append(el('p', 'Chưa có thùng sẵn sàng xuất bù cho SKU này.'));
+    actions.append(cancel);
+    form.append(actions);
     group.append(form);
+    cancel.focus();
     return;
   }
   const quantities = new Map();
@@ -485,10 +508,10 @@ async function showReplacementForm(note, row, originalPallet, group) {
   const transportFields = factoryTransport.fields();
   const submit = el('button', 'Phát hành phiếu xuất bù', 'primary');
   submit.type = 'submit';
-  const cancel = el('button', 'Đóng');
-  cancel.type = 'button';
-  cancel.onclick = () => form.remove();
-  form.append(...transportFields.nodes, submit, cancel);
+  const transport = el('div', null, 'transport-fields');
+  transport.append(...transportFields.nodes);
+  actions.append(submit, cancel);
+  form.append(transport, actions);
   form.onsubmit = event => {
     event.preventDefault();
     void run(async () => {
@@ -513,6 +536,7 @@ async function showReplacementForm(note, row, originalPallet, group) {
     });
   };
   group.append(form);
+  quantities.values().next().value?.focus();
 }
 
 function shortageSummary(reconciliation) {
@@ -569,7 +593,7 @@ function renderBatch() {
   if (view.batch.offlineSkuSyncedAt)
     info.append(detail('Danh mục SKU dùng khi tạo lô', 'Bản đồng bộ lúc ' + datetime(view.batch.offlineSkuSyncedAt)));
   const labels = el('div', null, 'row-actions label-actions');
-  labels.append(link('In QR lô', batchLabelUrl(view.batch.id)), link('In QR lô và thùng carton', batchLabelUrl(view.batch.id, true)));
+  labels.append(link('In QR lô và thùng carton', batchLabelUrl(view.batch.id)));
   section.replaceChildren(info, labels);
   const inspectionRows = view.pallets.flatMap(({ pallet }) => {
     if (!pallet.receiptInspectionJson) return [];
