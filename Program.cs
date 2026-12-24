@@ -71,7 +71,7 @@ public sealed class Program
             try
             {
                 if (context.Request.Path.StartsWithSegments("/api") && !context.Request.Path.StartsWithSegments("/api/integration") &&
-                    HttpMethods.IsPost(context.Request.Method) && context.Request.Headers["X-Requested-With"] != "Traceability")
+                    (HttpMethods.IsPost(context.Request.Method) || HttpMethods.IsDelete(context.Request.Method)) && context.Request.Headers["X-Requested-With"] != "Traceability")
                 { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { message = "Thiếu xác nhận yêu cầu từ giao diện traceability." }); return; }
                 await next();
             }
@@ -105,8 +105,21 @@ public sealed class Program
         }).RequireRateLimiting("login");
         var admin = app.MapGroup("/api").RequireAuthorization("FactoryAdmin");
         var offline = FactoryOfflineAccess.Metadata;
-        admin.MapGet("/session", (HttpContext c) => new { name = c.User.Identity!.Name, offline = FactoryOfflineAccess.IsOffline(c) }).WithMetadata(offline);
+        admin.MapGet("/session", (HttpContext c) => new { name = c.User.Identity!.Name, email = c.User.FindFirstValue(ClaimTypes.Email), role = c.User.FindFirstValue(ClaimTypes.Role), offline = FactoryOfflineAccess.IsOffline(c) }).WithMetadata(offline);
         admin.MapPost("/session/logout", async (HttpContext c) => { await c.SignOutAsync(); return Results.NoContent(); }).WithMetadata(offline);
+        admin.MapPost("/session/password/verify", async (VerifyFactoryPasswordRequest request, HttpContext c, IFscmGateway gateway, CancellationToken ct) =>
+        {
+            await gateway.VerifyPasswordAsync(request, await Token(c), ct);
+            return Results.NoContent();
+        });
+        admin.MapPost("/session/password", async (ChangeFactoryPasswordRequest request, HttpContext c, IFscmGateway gateway, CancellationToken ct) =>
+        {
+            var session = await gateway.ChangePasswordAsync(request, await Token(c), ct);
+            var properties = new AuthenticationProperties();
+            FactorySessionEvents.Store(properties, session);
+            await c.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, FactorySessionEvents.Principal(session.User), properties);
+            return Results.NoContent();
+        });
         admin.MapGet("/catalog/products", async (HttpContext c, FactorySkuMasterService master, CancellationToken ct) =>
             await master.ProductsAsync(await Token(c), FactoryOfflineAccess.IsOffline(c), ct)).WithMetadata(offline);
         admin.MapGet("/catalog/warehouses", async (HttpContext c, IFscmGateway gateway, CancellationToken ct) => await gateway.WarehousesAsync(await Token(c), ct));
@@ -138,6 +151,10 @@ public sealed class Program
             service.SaveDriverAsync(null, request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ct));
         admin.MapPost("/transport/drivers/{id:guid}", (Guid id, SaveFactoryDriver request, HttpContext c, ProductionService service, CancellationToken ct) =>
             service.SaveDriverAsync(id, request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), ct));
+        admin.MapDelete("/transport/vehicles/{id:guid}", async (Guid id, ProductionService service, CancellationToken ct) =>
+        { await service.DeleteVehicleAsync(id, ct); return Results.NoContent(); });
+        admin.MapDelete("/transport/drivers/{id:guid}", async (Guid id, ProductionService service, CancellationToken ct) =>
+        { await service.DeleteDriverAsync(id, ct); return Results.NoContent(); });
         admin.MapGet("/catalog/sync-schedule", (FactorySkuSyncScheduleService service, CancellationToken ct) => service.GetAsync(ct)).WithMetadata(offline);
         admin.MapPost("/catalog/sync-schedule", (SaveSkuSyncSchedule request, FactorySkuSyncScheduleService service, CancellationToken ct) =>
             service.SaveAsync(request, ct));
@@ -149,6 +166,12 @@ public sealed class Program
             await service.UpsertPackagingSpecAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
         admin.MapDelete("/standards/packaging/{productId:guid}", async (Guid productId, ProductionService service, CancellationToken ct) =>
             { await service.DeletePackagingSpecAsync(productId, ct); return Results.NoContent(); });
+        admin.MapPost("/standards/lines", (SaveProductionLineRequest request, ProductionService service, CancellationToken ct) =>
+            service.SaveProductionLineAsync(null, request, ct));
+        admin.MapPost("/standards/lines/{code}", (string code, SaveProductionLineRequest request, ProductionService service, CancellationToken ct) =>
+            service.SaveProductionLineAsync(code, request, ct));
+        admin.MapDelete("/standards/lines/{code}", async (string code, ProductionService service, CancellationToken ct) =>
+        { await service.DeleteProductionLineAsync(code, ct); return Results.NoContent(); });
         admin.MapPost("/standards/line-skus", async (SetLineSkusRequest request, HttpContext c, ProductionService service, CancellationToken ct) =>
             await service.SetLineSkusAsync(request, Guid.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!), await Token(c), ct));
         admin.MapGet("/production-schedules", (string period, DateOnly date, ProductionService service, CancellationToken ct) =>
@@ -204,10 +227,10 @@ public sealed class Program
             return new
             {
                 packedProducts = standards.PackagingSpecs.Where(s => s.UnitsPerCarton > 0).Select(s => s.ProductId),
-                lines = new[] { "A", "B", "C", "D" }.Select(code => new
+                lines = standards.Lines.Select(line => new
                 {
-                    code,
-                    productIds = standards.LineRules.Where(r => r.ProductionLine == code).Select(r => r.ProductId)
+                    code = line.Code,
+                    productIds = standards.LineRules.Where(r => r.ProductionLine == line.Code).Select(r => r.ProductId)
                 })
             };
         });

@@ -12,7 +12,7 @@ const pageTitles = {
   'master-transport': 'Xe và tài xế', 'master-sync': 'Đồng bộ dữ liệu', reports: 'Báo cáo nhà máy'
 };
 const masterPages = ['master-data', 'master-transport', 'master-sync'];
-let batches = [], warehouses = [], catalogProducts = [], standards = { packagingSpecs: [], lineRules: [] }, editingRuleLine = 'A', ruleDraftIds = new Set(), skuPickerTarget = 'production', selected = '', busy = false, operation = null, batchView = null;
+let batches = [], warehouses = [], catalogProducts = [], standards = { packagingSpecs: [], lineRules: [], lines: [] }, editingRuleLine = 'A', ruleDraftIds = new Set(), skuPickerTarget = 'production', selected = '', busy = false, operation = null, batchView = null;
 let readyCartons = [], dispatchQuantities = new Map(), dispatchNotes = [], dispatchOperation;
 const DISPATCH_PAGE_SIZE = 10;
 let dispatchPage = 1, dispatchTotal = 0, dispatchRequest = 0;
@@ -34,8 +34,7 @@ function showPage() {
     $(id).hidden = id !== page;
     $('nav-' + id).setAttribute('aria-current', id === page ? 'page' : 'false');
   }
-  $('production-overview').hidden = page !== 'production';
-  $('stats').hidden = page === 'production-schedules' || page === 'replenishments' || masterPages.includes(page);
+  $('factory-page-title').textContent = pageTitles[page];
   $('nav-production-group').open = page === 'production' || page === 'production-schedules' || page === 'replenishments';
   $('nav-master-data-group').open = masterPages.includes(page);
   if ($('breadcrumb-current')) $('breadcrumb-current').textContent = pageTitles[page];
@@ -52,10 +51,149 @@ function signedIn(user) {
   if ($('workspace')) $('workspace').hidden = false;
   if ($('main-nav')) $('main-nav').hidden = false;
   showPage();
-  if ($('session')) {
-    $('session').replaceChildren(el('span', user.fullName || user.name || 'Admin'));
-    const logout = el('button', 'Đăng xuất'); logout.onclick = () => run(async () => { await api('/api/session/logout', 'POST'); location.reload(); }); $('session').append(logout);
+  renderFactoryProfile(user);
+}
+function factoryIcon(name, className = 'nav-icon') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', className);
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', '/portal-icons.svg?v=2#icon-' + name);
+  svg.append(use);
+  return svg;
+}
+for (const item of document.querySelectorAll?.('.sidebar-menu [data-icon]') ?? []) {
+  const label = el('span', item.textContent.trim());
+  item.replaceChildren(factoryIcon(item.dataset.icon), label);
+  if (item.tagName === 'SUMMARY') item.append(factoryIcon('chevron-down', 'nav-icon nav-caret'));
+}
+if ($('toggle-factory-menu')) $('toggle-factory-menu').onclick = event => {
+  event.currentTarget.setAttribute('aria-expanded', document.body.classList.toggle('factory-menu-open'));
+};
+document.addEventListener?.('pointerdown', event => {
+  const profile = $('factory-profile');
+  if (profile?.open && !profile.contains(event.target)) profile.open = false;
+});
+function renderFactoryProfile(user) {
+  const name = user.fullName || user.name || 'Admin';
+  const role = user.role === 'Admin' || !user.role ? 'Quản trị viên' : user.role;
+  const avatar = () => el('span', name.trim().split(/\s+/).slice(-2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase('vi'), 'factory-profile-avatar');
+  const identity = () => {
+    const text = el('span', null, 'factory-profile-identity');
+    text.append(el('strong', name), el('small', role));
+    return text;
+  };
+  const profile = el('details'); profile.id = 'factory-profile';
+  const trigger = el('summary', null, 'factory-profile-trigger');
+  trigger.setAttribute('aria-label', 'Hồ sơ tài khoản');
+  trigger.append(avatar(), identity(), factoryIcon('chevron-up'));
+  profile.onkeydown = event => {
+    if (event.key !== 'Escape' || !profile.open) return;
+    event.stopPropagation(); profile.open = false; trigger.focus();
+  };
+  const panel = el('section', null, 'factory-profile-panel');
+  panel.setAttribute('aria-label', 'Thông tin tài khoản');
+  const head = el('div', null, 'factory-profile-head'); head.append(avatar(), identity());
+  const contact = el('div', null, 'factory-profile-meta'), email = el('div');
+  email.append(el('small', 'Email'), el('span', user.email || '—'));
+  contact.append(factoryIcon('mail'), email);
+  const actions = el('div', null, 'factory-profile-action');
+  const change = el('button', 'Đổi mật khẩu'); change.type = 'button';
+  change.prepend(factoryIcon('key-round')); change.disabled = !!user.offline;
+  change.onclick = () => { profile.open = false; openFactoryPassword(trigger); };
+  actions.append(change); panel.append(head, contact, actions); profile.append(trigger, panel);
+  $('session').replaceChildren(profile,
+    button('Đăng xuất', async () => { await api('/api/session/logout', 'POST'); location.reload(); }, 'factory-logout'));
+}
+function bindPasswordVisibility(id) {
+  const password = $(id), toggle = $('toggle-' + id);
+  const setVisible = visible => {
+    password.type = visible ? 'text' : 'password';
+    toggle.setAttribute('aria-label', visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+    toggle.replaceChildren(factoryIcon(visible ? 'eye-off' : 'eye'));
+  };
+  const hide = () => setVisible(false);
+  hide();
+  toggle.onclick = () => setVisible(password.type === 'password');
+  return hide;
+}
+const factoryPasswordRules = [
+  ['Tối thiểu 12 ký tự', value => value.length >= 12],
+  ['Ít nhất 1 chữ hoa (A-Z)', value => /\p{Lu}/u.test(value)],
+  ['Ít nhất 1 chữ thường (a-z)', value => /\p{Ll}/u.test(value)],
+  ['Ít nhất 1 chữ số (0-9)', value => /\p{Nd}/u.test(value)],
+  ['Ít nhất 1 ký tự đặc biệt (! @ # $ % ...)', value => /[^\p{L}\p{Nd}]/u.test(value)]
+];
+function openFactoryPassword(trigger) {
+  const dialog = $('factory-password-dialog'), form = $('factory-password-form');
+  const current = form.elements.currentPassword, next = form.elements.newPassword, confirm = form.elements.confirmPassword;
+  const submit = $('submit-factory-password'), error = $('factory-password-error');
+  const back = $('back-factory-password'), close = $('close-factory-password');
+  const hidePasswords = ['factory-current-password', 'factory-new-password', 'factory-confirm-password'].map(bindPasswordVisibility);
+  let verified = false, saving = false;
+  function showError(message = '') {
+    error.textContent = message;
+    error.hidden = !message;
   }
+  function setStep(showNewPassword) {
+    verified = showNewPassword;
+    $('factory-current-password-field').hidden = current.disabled = verified;
+    $('factory-new-password-fields').hidden = back.hidden = next.disabled = confirm.disabled = !verified;
+    next.required = confirm.required = verified;
+    submit.textContent = verified ? 'Xác nhận' : 'Tiếp tục';
+    hidePasswords.forEach(hide => hide());
+    showError();
+  }
+  function renderRules() {
+    const value = next.value.trim();
+    $('factory-password-rules').replaceChildren(...factoryPasswordRules.map(([label, test]) => {
+      const met = test(value);
+      const item = el('li', null, met ? 'factory-password-rule-met' : '');
+      const marker = el('span', met ? '✓' : '○');
+      marker.setAttribute('aria-hidden', 'true');
+      item.append(marker, document.createTextNode(` ${label} (${met ? 'đã đạt' : 'chưa đạt'})`));
+      return item;
+    }));
+  }
+  form.reset();
+  setStep(false);
+  next.oninput = renderRules;
+  back.onclick = () => { setStep(false); current.focus(); };
+  close.onclick = () => { if (!saving) dialog.close(); };
+  dialog.oncancel = event => { if (saving) event.preventDefault(); };
+  dialog.onclose = () => { form.reset(); hidePasswords.forEach(hide => hide()); trigger.focus(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (saving) return;
+    saving = submit.disabled = back.disabled = close.disabled = true;
+    showError();
+    try {
+      const currentPassword = current.value.trim();
+      if (!verified) {
+        await api('/api/session/password/verify', 'POST', { currentPassword });
+        setStep(true);
+        renderRules();
+        next.focus();
+        return;
+      }
+      const newPassword = next.value.trim();
+      const confirmPassword = confirm.value.trim();
+      if (factoryPasswordRules.some(([, test]) => !test(newPassword)))
+        throw new Error('Mật khẩu mới chưa đáp ứng các yêu cầu.');
+      if (newPassword !== confirmPassword) throw new Error('Mật khẩu xác nhận không khớp.');
+      await api('/api/session/password', 'POST', { currentPassword, newPassword, confirmPassword });
+      dialog.close();
+      if (await confirmAction({ title: 'Đã đổi mật khẩu', message: 'Bạn muốn đăng xuất khỏi phiên hiện tại?', confirmLabel: 'Đăng xuất', cancelLabel: 'Ở lại' })) {
+        await api('/api/session/logout', 'POST');
+        location.reload();
+      } else notice('Đã đổi mật khẩu.');
+    } catch (failure) {
+      if (dialog.open) showError(failure.message);
+      else notice(failure.message, true);
+    } finally { saving = submit.disabled = back.disabled = close.disabled = false; }
+  };
+  dialog.showModal(); current.focus();
 }
 async function api(path, method = 'GET', body, key) {
   const response = await fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Traceability', ...(key ? { 'Idempotency-Key': key } : {}) }, body: body == null ? undefined : JSON.stringify(body) });
@@ -63,6 +201,7 @@ async function api(path, method = 'GET', body, key) {
     document.body.classList.remove('signed-in');
     if ($('session-loading')) $('session-loading').hidden = true;
     if ($('schedule-production-dialog').open) $('schedule-production-dialog').close();
+    if ($('factory-password-dialog')?.open) $('factory-password-dialog').close();
     if ($('workspace')) $('workspace').hidden = true;
     if ($('login')) $('login').hidden = false;
     if ($('main-nav')) $('main-nav').hidden = true;
@@ -88,7 +227,7 @@ function table(headers, rows) {
  * Confirm popup (#confirm-dialog), same layout as the FSCM portal ConfirmDialog. Resolves true only on the
  * confirm button; "Hủy", Esc or closing the dialog resolve false.
  */
-function confirmAction({ title, message, facts = [], note = '', confirmLabel = 'Xác nhận' }) {
+function confirmAction({ title, message, facts = [], note = '', confirmLabel = 'Xác nhận', cancelLabel = 'Hủy' }) {
   const dialog = $('confirm-dialog');
   $('confirm-title').textContent = title;
   const body = $('confirm-body'); body.replaceChildren(el('p', message));
@@ -99,6 +238,7 @@ function confirmAction({ title, message, facts = [], note = '', confirmLabel = '
   }
   if (note) body.append(el('p', note, 'confirm-note'));
   $('confirm-ok').textContent = confirmLabel;
+  $('confirm-cancel').textContent = cancelLabel;
   return new Promise(resolve => {
     let answered = false;
     const finish = ok => { if (answered) return; answered = true; if (dialog.open) dialog.close(); resolve(ok); };
@@ -112,6 +252,71 @@ function confirmAction({ title, message, facts = [], note = '', confirmLabel = '
 const warehouseLabel = id => { const w = warehouses.find(x => x.id === id); return w ? w.code + ' · ' + w.name : id; };
 function button(text, action, className) { const b = el('button', text, className); b.type = 'button'; b.onclick = () => run(action); return b; }
 function link(text, href, target = '_blank') { const a = el('a', text, 'button'); a.href = href; a.target = target; a.rel = 'noopener'; return a; }
+function rowMenu(label, items) {
+  const trigger = el('button', null, 'action-trigger');
+  trigger.type = 'button';
+  trigger.setAttribute('aria-label', 'Thao tác ' + label);
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.append(factoryIcon('ellipsis-vertical'));
+  trigger.onclick = () => {
+    const popup = el('div', null, 'factory-action-menu');
+    popup.setAttribute('popover', 'auto');
+    popup.append(...items);
+    document.body.append(popup);
+    popup.addEventListener('click', event => {
+      if (event.target.closest('button, a')) popup.hidePopover();
+    });
+    popup.addEventListener('toggle', event => {
+      if (event.newState === 'closed') {
+        trigger.setAttribute('aria-expanded', 'false');
+        if (popup.contains(document.activeElement) || document.activeElement === document.body) trigger.focus();
+        popup.remove();
+      }
+    });
+    popup.showPopover();
+    const anchor = trigger.getBoundingClientRect();
+    const gap = 5;
+    popup.style.left = Math.max(8, Math.min(anchor.right - popup.offsetWidth, window.innerWidth - popup.offsetWidth - 8)) + 'px';
+    popup.style.top = (anchor.bottom + popup.offsetHeight + gap <= window.innerHeight
+      ? anchor.bottom + gap : Math.max(8, anchor.top - popup.offsetHeight - gap)) + 'px';
+    trigger.setAttribute('aria-expanded', 'true');
+    popup.querySelector('button, a')?.focus();
+  };
+  return trigger;
+}
+
+function renderPagedList(container, headers, rows, settings) {
+  const last = Math.max(1, Math.ceil(rows.length / settings.size));
+  settings.page = Math.min(settings.page, last);
+  const start = (settings.page - 1) * settings.size;
+  const pager = el('nav', null, 'factory-pager');
+  pager.setAttribute('aria-label', 'Phân trang dữ liệu');
+  pager.append(el('span', `Hiển thị ${rows.length ? start + 1 : 0}–${Math.min(rows.length, start + settings.size)} / ${rows.length}`));
+  const size = el('select');
+  size.setAttribute('aria-label', 'Số dòng mỗi trang');
+  size.append(...[10, 20, 50].map(value => new Option(value + ' / trang', value)));
+  size.value = settings.size;
+  const refreshList = () => renderPagedList(container, headers, rows, settings);
+  size.onchange = () => { settings.size = Number(size.value); settings.page = 1; refreshList(); };
+  pager.append(size);
+  const step = (label, target, selected = false) => {
+    const control = el('button', label, selected ? 'current' : null);
+    control.type = 'button';
+    control.disabled = selected || target < 1 || target > last;
+    if (selected) control.setAttribute('aria-current', 'page');
+    control.onclick = () => { settings.page = target; refreshList(); };
+    pager.append(control);
+  };
+  step('Trước', settings.page - 1);
+  const pages = [...new Set([1, last, settings.page - 2, settings.page - 1, settings.page, settings.page + 1, settings.page + 2])]
+    .filter(value => value >= 1 && value <= last).sort((a, b) => a - b);
+  pages.forEach((value, index) => {
+    if (index && value - pages[index - 1] > 1) pager.append(el('span', '…'));
+    step(String(value), value, value === settings.page);
+  });
+  step('Sau', settings.page + 1);
+  container.replaceChildren(table(headers, rows.slice(start, start + settings.size)), pager);
+}
 function code(value) { return el('code', value); }
 function date(value) { if (!value) return '—'; const parts = value.slice(0, 10).split('-'); return parts.reverse().join('/'); }
 function datetime(value) {
@@ -135,14 +340,22 @@ function badge(statusKey) {
 }
 function palletLabelsUrl(palletCode) { return '/api/pallets/' + encodeURIComponent(palletCode) + '/labels'; }
 function batchLabelUrl(id) { return '/api/batches/' + encodeURIComponent(id) + '/labels?cartons=true'; }
-function batchActions(id) { const actions = el('div', null, 'row-actions'); actions.append(button('Xem chi tiết', () => openBatch(id)), link('In QR lô và thùng carton', batchLabelUrl(id))); return actions; }
+function batchActions({ id, code }) {
+  return rowMenu(code, [
+    button('Xem chi tiết', () => openBatch(id)),
+    link('In QR lô và thùng carton', batchLabelUrl(id))
+  ]);
+}
 function warehouseName(id) { return warehouses.find(w => w.id === id)?.name || 'Chưa phát hành'; }
 
 function setIssuanceSubtab(tabName) {
   currentIssuanceSubtab = tabName;
-  if ($('tab-ready-pallets')) $('tab-ready-pallets').className = 'subtab-btn' + (tabName === 'ready-pallets' ? ' active' : '');
-  if ($('tab-dispatch-notes')) $('tab-dispatch-notes').className = 'subtab-btn' + (tabName === 'dispatch-notes' ? ' active' : '');
-  if ($('tab-batch-list')) $('tab-batch-list').className = 'subtab-btn' + (tabName === 'batch-list' ? ' active' : '');
+  for (const id of ['ready-pallets', 'dispatch-notes', 'batch-list']) {
+    const tab = $('tab-' + id), active = tabName === id;
+    if (!tab) continue;
+    tab.className = 'subtab-btn' + (active ? ' active' : '');
+    tab.setAttribute('aria-pressed', String(active));
+  }
 
   if ($('view-ready-pallets')) $('view-ready-pallets').hidden = tabName !== 'ready-pallets';
   if ($('view-dispatch-notes')) $('view-dispatch-notes').hidden = tabName !== 'dispatch-notes';
@@ -180,25 +393,21 @@ function renderReplenishments(items) {
   })));
 }
 
-async function refresh() {
+async function refresh(loadIssuance = true) {
   batches = await api('/api/batches');
-  if ($('stats')) {
-    const scope = el('h2', batches.length ? `Trong ${batches.length} lô gần nhất` : 'Chưa có lô sản xuất', 'stats-scope');
-    $('stats').replaceChildren(scope, ...[['Lô sản xuất', batches.length], ['Thùng sản xuất', batches.reduce((n, b) => n + b.cartonCount, 0)], ['Sản phẩm đã đóng gói', batches.reduce((n, b) => n + b.unitCount, 0)]].map(([label, value]) => { const d = el('div', label, 'stat'); d.append(el('strong', value.toLocaleString('vi-VN'))); return d; }));
-  }
   if (page === 'production') {
     $('production-history').replaceChildren(table(['Mã lô', 'SKU / line', 'Ngày sản xuất', 'Thực tế', 'Bổ sung', 'Thao tác'],
       batches.map(({ batch, sku, cartonCount }) => [
         code(batch.code), sku + ' · ' + batch.productionLine, date(batch.productionDate), cartonCount + ' thùng',
         batch.supplementalCartonCount ? batch.supplementalCartonCount + ' · ' + supplementReasons[batch.supplementReason] : '—',
-        batchActions(batch.id)
+        batchActions(batch)
       ])));
   }
   if ($('batches') && page === 'issuance') {
-    $('batches').replaceChildren(table(['Batch', 'SKU / line', 'NSX / HSD', 'Thùng / sản phẩm', 'Thao tác'], batches.map(b => [code(b.batch.code), b.sku + ' · ' + b.batch.productionLine, date(b.batch.productionDate) + ' / ' + date(b.batch.expirationDate), `${b.cartonCount} / ${b.unitCount}`, batchActions(b.batch.id)])));
+    $('batches').replaceChildren(table(['Batch', 'SKU / line', 'NSX / HSD', 'Thùng / sản phẩm', 'Thao tác'], batches.map(b => [code(b.batch.code), b.sku + ' · ' + b.batch.productionLine, date(b.batch.productionDate) + ' / ' + date(b.batch.expirationDate), `${b.cartonCount} / ${b.unitCount}`, batchActions(b.batch)])));
   }
   if (selected && $('batch-dialog') && $('batch-dialog').open) await openBatch(selected, false);
-  if (page === 'issuance') {
+  if (page === 'issuance' && loadIssuance) {
     try { await loadReadyCartons(); } catch {}
     try { await loadDispatchNotes(); } catch {}
   }
@@ -302,11 +511,7 @@ function renderDispatchNotes() {
     const message = filtered ? 'Không tìm thấy phiếu xuất phù hợp.' : 'Chưa có phiếu xuất.';
     $('dispatch-notes-table').replaceChildren(el('p', message, 'muted'));
   } else $('dispatch-notes-table').replaceChildren(table(['Mã phiếu xuất', 'Thời gian xuất xưởng', 'Kho tiếp nhận', 'Xe / Tài xế', 'Số lượng', 'Trạng thái', 'Thao tác'], dispatchNotes.map(n => {
-    const actions = el('div', null, 'row-actions');
-    actions.append(
-      dispatchDetailButton(n.id),
-      link('In Phiếu (A4)', '/api/dispatches/' + encodeURIComponent(n.id) + '/print')
-    );
+    const actions = rowMenu(n.code, [dispatchDetailButton(n.id), link('In Phiếu (A4)', '/api/dispatches/' + encodeURIComponent(n.id) + '/print')]);
     const transport = [n.vehicleNumber, n.driverName].filter(Boolean).join(' · ') || '—';
     return [
       code(n.code),
@@ -684,6 +889,18 @@ if ($('ready-destination-warehouse')) $('ready-destination-warehouse').onchange 
 if ($('dispatch-notes-search')) $('dispatch-notes-search').oninput = () => loadDispatchNotes(1);
 if ($('dispatch-notes-sort')) $('dispatch-notes-sort').onchange = () => loadDispatchNotes(1);
 if ($('dispatch-notes-status')) $('dispatch-notes-status').onchange = () => loadDispatchNotes(1);
+if ($('refresh-ready')) $('refresh-ready').onclick = () => run(loadReadyCartons);
+if ($('refresh-recent-batches')) $('refresh-recent-batches').onclick = () => run(() => refresh(false));
+if ($('clear-ready-filters')) $('clear-ready-filters').onclick = () => {
+  $('ready-search').value = $('ready-sku-filter').value = '';
+  $('ready-sort').value = 'newest';
+  renderReadyCartons();
+};
+if ($('clear-dispatch-filters')) $('clear-dispatch-filters').onclick = () => {
+  $('dispatch-notes-search').value = $('dispatch-notes-status').value = '';
+  $('dispatch-notes-sort').value = 'newest';
+  loadDispatchNotes(1);
+};
 if ($('btn-refresh-dispatches')) $('btn-refresh-dispatches').onclick = () => run(async () => {
   if (await loadDispatchNotes()) notice('Đã cập nhật sổ phiếu xuất kho nhà máy.');
 });
@@ -852,58 +1069,103 @@ function renderRuleSkusTable() {
   })));
 }
 
+const linePaging = { page: 1, size: 10 }, packagingPaging = { page: 1, size: 10 };
+function editPackaging(spec) {
+  const dialog = $('packaging-edit-dialog');
+  setSpecSku(spec?.productId || '');
+  $('spec-units').value = spec?.unitsPerCarton || 12;
+  $('packaging-edit-error').textContent = '';
+  dialog.showModal();
+}
+function editProductionLine(line) {
+  const dialog = $('production-line-dialog'), form = $('production-line-form');
+  form.reset();
+  $('line-edit-title').textContent = line ? 'Chỉnh sửa line sản xuất' : 'Thêm line sản xuất';
+  $('line-edit-error').textContent = '';
+  form.elements.code.value = line?.code || '';
+  form.elements.code.readOnly = !!line;
+  form.elements.name.value = line?.name || '';
+  $('cancel-line-edit').onclick = () => { if (!busy) dialog.close(); };
+  dialog.oncancel = event => { if (busy) event.preventDefault(); };
+  form.onsubmit = event => {
+    event.preventDefault();
+    run(async () => {
+      const code = form.elements.code.value.trim().toUpperCase();
+      try {
+        await api('/api/standards/lines' + (line ? '/' + encodeURIComponent(line.code) : ''), 'POST',
+          { code, name: form.elements.name.value.trim() });
+        dialog.close();
+        await loadProductStandards();
+        notice('Đã lưu line sản xuất.');
+      } catch (error) { $('line-edit-error').textContent = error.message; }
+    });
+  };
+  dialog.showModal();
+  form.elements[line ? 'name' : 'code'].focus();
+}
+function deleteCatalogAction({ path, title, message, reload, success, details = {} }) {
+  const remove = el('button', 'Xóa', 'danger-action');
+  remove.type = 'button';
+  remove.onclick = async () => {
+    if (busy || !await confirmAction({ title, message, confirmLabel: 'Xóa', ...details })) return;
+    await run(async () => {
+      await api(path, 'DELETE');
+      await reload();
+      notice(success);
+    });
+  };
+  return remove;
+}
 function renderStandardsDialog() {
-  setSpecSku($('spec-product')?.value || '');
-  if ($('packaging-specs-table')) {
-    $('packaging-specs-table').replaceChildren(table(['SKU', 'Tên sản phẩm', 'SP / carton', 'Thao tác'], standards.packagingSpecs.map(s => {
-      const actions = el('div', null, 'row-actions');
-      const editBtn = el('button', 'Sửa', 'btn-sm');
-      editBtn.type = 'button';
-      editBtn.onclick = () => { setSpecSku(s.productId); $('spec-units').value = s.unitsPerCarton; };
-      const delBtn = el('button', 'Xóa', 'btn-sm');
-      delBtn.type = 'button';
-      delBtn.onclick = async () => {
-        if (busy || !standardsReady || !await confirmAction({
-          title: 'Xóa quy chuẩn đóng gói?',
-          message: 'SKU này sẽ không thể sản xuất cho đến khi được cấu hình lại.',
-          facts: [['SKU', `${s.sku} · ${s.productName}`], ['Quy cách', `${s.unitsPerCarton} sản phẩm/thùng`]],
-          confirmLabel: 'Xóa quy chuẩn'
-        })) return;
-        return run(async () => {
-          const message = $('packaging-notice');
-          message.textContent = '';
-          try {
-            await api(`/api/standards/packaging/${s.productId}`, 'DELETE');
-          } catch (error) {
-            const warning = el('span', `Không xóa được quy chuẩn ${s.sku}. ${error.message}`, 'error');
-            warning.setAttribute('role', 'alert');
-            actions.replaceChildren(editBtn, delBtn, warning);
-            return;
-          }
-          if ($('spec-product').value === s.productId) setSpecSku('');
-          message.textContent = `Đã xóa quy chuẩn đóng gói của ${s.sku}.`;
-          await loadProductStandards();
-        });
-      };
-      actions.append(editBtn, delBtn);
-      return [code(s.sku), s.productName, s.unitsPerCarton, actions];
-    })));
-  }
-  if ($('line-rules-summary')) {
-    $('line-rules-summary').replaceChildren(table(['Line sản xuất', 'Số SKU', 'SKU được phép sản xuất', 'Thao tác'], ['A', 'B', 'C', 'D'].map(line => {
-      const items = standards.lineRules.filter(r => r.productionLine === line);
-      const editBtn = el('button', 'Cấu hình SKU', 'btn-sm primary');
-      editBtn.type = 'button';
-      editBtn.onclick = () => openLineSkuDialog(line);
-      return [`Line ${line}`, items.length ? `${items.length} SKU` : 'Tất cả', items.length ? items.map(r => r.sku).join(', ') : 'Chưa giới hạn (cho phép tất cả SKU)', editBtn];
-    })));
+  renderPagedList($('packaging-specs-table'), ['SKU', 'Tên sản phẩm', 'SP / carton', 'Thao tác'],
+    standards.packagingSpecs.map(spec => [code(spec.sku), spec.productName, spec.unitsPerCarton, rowMenu(spec.sku, [
+      button('Chỉnh sửa', () => editPackaging(spec)),
+      deleteCatalogAction({
+        path: '/api/standards/packaging/' + encodeURIComponent(spec.productId),
+        title: 'Xóa quy chuẩn đóng gói?',
+        message: `SKU ${spec.sku} sẽ cần cấu hình quy chuẩn mới trước khi sản xuất.`,
+        reload: loadProductStandards,
+        success: `Đã xóa quy chuẩn đóng gói của ${spec.sku}.`,
+        details: { facts: [['SKU', spec.sku + ' · ' + spec.productName], ['Quy cách', spec.unitsPerCarton + ' sản phẩm/thùng']], confirmLabel: 'Xóa quy chuẩn' }
+      })
+    ])]), packagingPaging);
+  renderPagedList($('line-rules-summary'), ['Mã line', 'Tên line', 'Số SKU', 'SKU được phép sản xuất', 'Thao tác'],
+    standards.lines.map(line => {
+      const rules = standards.lineRules.filter(rule => rule.productionLine === line.code);
+      return [code(line.code), line.name, rules.length || 'Tất cả', rules.length ? rules.map(rule => rule.sku).join(', ') : 'Tất cả SKU',
+        rowMenu(line.code, [
+          button('Chỉnh sửa', () => editProductionLine(line)),
+          button('Cấu hình SKU', () => openLineSkuDialog(line.code)),
+          deleteCatalogAction({
+            path: '/api/standards/lines/' + encodeURIComponent(line.code),
+            title: 'Xóa line sản xuất?',
+            message: `Line ${line.code} sẽ không còn dùng để tạo lô mới. Các lô đã sản xuất vẫn truy xuất được.`,
+            reload: loadProductStandards,
+            success: 'Đã xóa line sản xuất.'
+          })
+        ])];
+    }), linePaging);
+}
+function setStandardsTab(showLines) {
+  $('standards-lines').hidden = !showLines;
+  $('standards-packaging').hidden = showLines;
+  for (const [id, active] of [['standards-tab-lines', showLines], ['standards-tab-packaging', !showLines]]) {
+    $(id).classList.toggle('active', active);
+    $(id).setAttribute('aria-pressed', String(active));
   }
 }
+if ($('standards-tab-lines')) $('standards-tab-lines').onclick = () => setStandardsTab(true);
+if ($('standards-tab-packaging')) $('standards-tab-packaging').onclick = () => setStandardsTab(false);
+if ($('add-production-line')) $('add-production-line').onclick = () => editProductionLine();
+if ($('add-packaging')) $('add-packaging').onclick = () => editPackaging();
+if ($('close-packaging-edit')) $('close-packaging-edit').onclick = () => $('packaging-edit-dialog').close();
+for (const id of ['refresh-lines', 'refresh-packaging'])
+  if ($(id)) $(id).onclick = () => run(loadProductStandards);
 
 function setStandardsReady(ready) {
   standardsReady = ready;
-  for (const id of ['btn-pick-production-sku', 'btn-pick-spec-sku', 'save-packaging', 'btn-save-line-skus']) {
-    $(id).disabled = !ready;
+  for (const id of ['btn-pick-production-sku', 'btn-pick-spec-sku', 'save-packaging', 'btn-save-line-skus', 'add-production-line', 'add-packaging']) {
+    if ($(id)) $(id).disabled = !ready;
   }
 }
 
@@ -922,14 +1184,22 @@ async function loadProductStandards() {
       throw new Error('Dữ liệu quy chuẩn không đầy đủ.');
     }
     catalogProducts = products;
-    standards = std;
+    standards = { ...std, lines: std.lines ?? ['A', 'B', 'C', 'D'].map(code => ({ code, name: 'Line ' + code })) };
+    for (const id of ['production-line', 'report-line']) {
+      const selector = $(id);
+      if (!selector) continue;
+      const previous = selector.value;
+      selector.replaceChildren(...(id === 'report-line' ? [new Option('Tất cả line', '')] : []),
+        ...standards.lines.map(line => new Option(line.name, line.code)));
+      if (Array.from(selector.options).some(option => option.value === previous)) selector.value = previous;
+    }
     renderSkuOptionsForLine();
     if (page === 'master-data') renderStandardsDialog();
     setStandardsReady(true);
     status.hidden = true;
   } catch (error) {
     if (request !== standardsRequest) return;
-    standards = { packagingSpecs: [], lineRules: [] };
+    standards = { packagingSpecs: [], lineRules: [], lines: [] };
     setProductionSku('');
     const retry = el('button', 'Thử lại');
     retry.type = 'button';
@@ -1013,18 +1283,20 @@ if ($('btn-save-line-skus')) $('btn-save-line-skus').onclick = async () => {
     notice(productIds.length ? `Đã lưu ${productIds.length} SKU cho Line ${productionLine}.` : `Đã bỏ giới hạn SKU cho Line ${productionLine}.`);
   });
 };
-if ($('packaging-spec-form')) $('packaging-spec-form').onsubmit = e => {
-  e.preventDefault();
+if ($('packaging-spec-form')) $('packaging-spec-form').onsubmit = event => {
+  event.preventDefault();
   if (!standardsReady) return;
-  if (!$('spec-product')?.value) { notice('Vui lòng chọn SKU trước khi lưu quy chuẩn.', true); return; }
+  const error = $('packaging-edit-error');
+  const productId = $('spec-product').value;
+  if (!productId) { error.textContent = 'Vui lòng chọn SKU trước khi lưu quy chuẩn.'; return; }
   run(async () => {
-    await api('/api/standards/packaging', 'POST', {
-      productId: $('spec-product').value,
-      unitsPerCarton: Number($('spec-units').value)
-    });
-    $('packaging-notice').textContent = '';
-    await loadProductStandards();
-    notice('Đã lưu quy chuẩn đóng gói cho SKU.');
+    error.textContent = '';
+    try {
+      await api('/api/standards/packaging', 'POST', { productId, unitsPerCarton: Number($('spec-units').value) });
+      $('packaging-edit-dialog').close();
+      await loadProductStandards();
+      notice('Đã lưu quy chuẩn đóng gói cho SKU.');
+    } catch (failure) { error.textContent = failure.message; }
   });
 };
 function updateSkuSyncFields() {
@@ -1162,6 +1434,7 @@ let loadProductionSchedules = null;
 
 async function loadCurrentPage() {
   if (page === 'reports') return initializeFactoryReports();
+  if (page === 'traceability') return restoreBatchView();
   if (page === 'production-schedules') {
     await loadProductionSchedules();
     return restoreBatchView();
@@ -1174,13 +1447,30 @@ async function loadCurrentPage() {
   await refresh();
   await restoreBatchView();
 }
-if ($('login-form')) $('login-form').onsubmit = e => { e.preventDefault(); run(async () => { const data = Object.fromEntries(new FormData(e.target)); const user = await api('/api/session/login', 'POST', data); e.target.reset(); signedIn(user); await loadCurrentPage(); notice(''); }); };
+const loginForm = $('login-form');
+if (loginForm) {
+  loginForm.onreset = bindPasswordVisibility('login-password');
+  loginForm.onsubmit = e => {
+    e.preventDefault();
+    run(async () => {
+      const data = Object.fromEntries(new FormData(loginForm));
+      const user = await api('/api/session/login', 'POST', data);
+      loginForm.reset();
+      signedIn(user);
+      await loadCurrentPage();
+      notice('');
+    });
+  };
+}
 
 if ($('refresh')) $('refresh').onclick = () => run(async () => {
   await loadProductStandards();
   await refresh();
-  notice('Đã làm mới dữ liệu.');
+  notice('Đã tải lại dữ liệu.');
 });
+if ($('transport-tab-vehicles')) $('transport-tab-vehicles').onclick = () => factoryTransport.selectTab('vehicles');
+if ($('transport-tab-drivers')) $('transport-tab-drivers').onclick = () => factoryTransport.selectTab('drivers');
+if ($('refresh-factory-transport')) $('refresh-factory-transport').onclick = () => run(factoryTransport.load);
 if ($('add-factory-vehicle')) $('add-factory-vehicle').onclick = () => factoryTransport.edit('vehicles');
 if ($('add-factory-driver')) $('add-factory-driver').onclick = () => factoryTransport.edit('drivers');
 if ($('trace-form')) {

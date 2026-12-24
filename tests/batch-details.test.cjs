@@ -17,6 +17,9 @@ class Element {
   setAttribute(name, value) { this.attributes[name] = value; }
   addEventListener(name, fn) { (this.events[name] ??= []).push(fn); }
   showModal() { this.open = true; }
+  showPopover() { this.open = true; }
+  hidePopover() { this.open = false; }
+  getBoundingClientRect() { return { left: 0, right: 36, top: 0, bottom: 36 }; }
   close() { this.open = false; (this.events.close || []).forEach(fn => fn()); }
   scrollIntoView() { this.scrolled = true; }
   focus() { this.focused = true; }
@@ -29,6 +32,15 @@ function findLink(node, text) {
   if (node.tagName === 'a' && node.textContent === text) return node;
   for (const child of node.children) { const found = findLink(child, text); if (found) return found; }
 }
+function openActions(app, root) {
+  const buttons = [];
+  const walk = node => {
+    if (node.className === 'action-trigger') buttons.push(node);
+    node.children.forEach(walk);
+  };
+  walk(root);
+  buttons[0].onclick();
+}
 const batchId = '11111111-1111-1111-1111-111111111111';
 const batch = { id: batchId, code: 'BID-F01-20261113-A-0001', factoryCode: 'F01', productionLine: 'A', productionDate: '2026-11-13', expirationDate: '2026-11-21', unitsPerCarton: 12 };
 const pallet = { id: 'pallet', code: 'PID-F01-20261113-A-0001-0001', status: 'Dispatched', destinationWarehouseId: 'warehouse' };
@@ -39,17 +51,17 @@ test('application shell uses the FSCM logo and exposes workflow navigation items
   assert.match(html, /<a class="brand" href="\/"[^>]*>/);
   assert.match(html, /<img class="brand-logo" src="\/fscm-logo\.png" alt="FSCM"/);
   assert.match(html, /<aside id="main-nav" class="sidebar"[^>]*>/);
-  assert.match(html, /id="nav-production-group"[\s\S]*?<summary><span class="nav-index">01<\/span><span>Sản xuất<\/span><\/summary>[\s\S]*?href="\/production-schedules">Lịch sản xuất<\/a>[\s\S]*?href="\/production">Lô đã sản xuất<\/a>[\s\S]*?<\/details>/);
-  assert.match(html, /href="\/issuance"><span class="nav-index">02<\/span><span>Phát hành đến kho<\/span>/);
-  assert.match(html, /href="\/traceability"><span class="nav-index">03<\/span><span>Truy xuất nguồn gốc<\/span>/);
-  assert.match(html, /<nav class="breadcrumbs" aria-label="Điều hướng phân cấp">/);
-  assert.match(html, /id="breadcrumb-current" aria-current="page">Lô đã sản xuất/);
-  assert.equal((html.match(/src="\/fscm-logo\.png"/g) ?? []).length, 3);
+  for (const [id, icon] of [['production-schedules', 'calendar-days'], ['production', 'boxes'], ['issuance', 'package-minus'],
+    ['traceability', 'scan-line'], ['master-data', 'settings'], ['master-transport', 'car-front'], ['master-sync', 'arrow-left-right'], ['reports', 'chart-no-axes-column-increasing']]) {
+    assert.ok(html.includes(`id="nav-${id}"`));
+    assert.ok(html.includes(`data-icon="${icon}"`));
+  }
+  assert.doesNotMatch(html, /nav-index|ĐIỀU HÀNH NHÀ MÁY/);
+  assert.match(html, /id="factory-breadcrumbs"/);
+  assert.match(html, /id="factory-page-title"/);
   assert.match(html, /id="login" class="panel login" hidden/);
   assert.match(html, /id="session-loading" class="panel login session-loading"/);
   for (const id of ['production', 'issuance', 'traceability', 'master-data']) assert.match(html, new RegExp(`id="${id}"`));
-  assert.match(html, /id="nav-master-data-group"[\s\S]*?href="\/master-data">Cấu hình line và quy chuẩn sản xuất<\/a>[\s\S]*?href="\/master-data\/transport">Xe và tài xế<\/a>[\s\S]*?href="\/master-data\/synchronization">Đồng bộ dữ liệu<\/a>[\s\S]*?<\/details>/);
-  assert.match(html, /href="\/reports"><span class="nav-index">05<\/span><span>Báo cáo nhà máy<\/span>/);
   assert.ok(fs.existsSync(path.join(__dirname, '../wwwroot/fscm-logo.png')));
   const program = fs.readFileSync(path.join(__dirname, '../Program.cs'), 'utf8');
   for (const route of ['/production', '/production-schedules', '/issuance', '/traceability', '/master-data', '/master-data/transport', '/master-data/synchronization', '/reports']) assert.ok(program.includes(`app.MapGet("${route}"`));
@@ -76,11 +88,11 @@ test('empty and failed transport lookups disable selection and offer a retry', a
   await app.run('factoryTransport.load()');
   assert.equal(app.nodes['ready-vehicle-number'].disabled, true);
   assert.match(app.nodes['ready-vehicle-number'].textContent, /Chưa có xe/);
-  assert.equal(findLink(app.nodes['ready-transport-hint'], 'Xe và tài xế').href, '/master-data/transport');
+  assert.equal(app.nodes['ready-transport-hint'].hidden, true);
   app.run("api = async () => { throw new Error('offline'); }");
   await app.run('factoryTransport.load()');
   assert.match(app.nodes['factory-transport-tables'].textContent, /Chưa tải được/);
-  const retry = find(app.nodes['factory-transport-tables'], 'Thử tải lại');
+  const retry = app.nodes['refresh-factory-transport'];
   assert.ok(retry);
   app.run("api = async () => ({ vehicles: [{id:'v', plateNumber:'51C-12345', vehicleType:'Xe tải', capacity:100, isActive:true}], drivers: [] })");
   await retry.onclick();
@@ -124,16 +136,17 @@ async function setup(hash = '', pathname = '/') {
   const context = vm.createContext({
     Node: Element, Date, URLSearchParams, console,
     crypto: { randomUUID: () => 'request-key' },
-    document: { getElementById(id) { assert.ok(nodes[id], `Unknown element ${id}`); return nodes[id]; }, createElement: tag => new Element(tag), createTextNode: text => { const node = new Element('#text'); node.textContent = text; return node; }, body: new Element('body') },
+    document: { getElementById(id) { assert.ok(nodes[id], `Unknown element ${id}`); return nodes[id]; }, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag), createTextNode: text => { const node = new Element('#text'); node.textContent = text; return node; }, body: new Element('body') },
     Option: class extends Element { constructor(text, value) { super('option'); this.textContent = text; this.value = value; } },
     FormData: class { get(name) { return { palletCount: '2', cartonsPerBatch: '10', unitsPerCarton: '12' }[name]; } },
-    location, history: { replaceState(_, __, value) { location.hash = value.includes('#') ? value.slice(value.indexOf('#')) : ''; } },
+    window: { innerWidth: 1440, innerHeight: 900 }, location, history: { replaceState(_, __, value) { location.hash = value.includes('#') ? value.slice(value.indexOf('#')) : ''; } },
     fetch: async request => {
       requests.push(request);
       const url = new URL(request, 'http://factory.test/');
       let data;
       if (url.pathname === '/api/session') return { status: 401, ok: false, json: async () => ({}) };
-      if (url.pathname === '/api/reports/dispatches') data = {
+      if (url.pathname === '/api/standards') data = { lines: [] };
+      else if (url.pathname === '/api/reports/dispatches') data = {
         warehouses: [{ id: 'warehouse', name: 'Kho Bình Tân' }],
         rows: [{ dispatchDate: '2026-11-14', warehouseId: 'warehouse', palletCount: 2, cartonCount: 20, unitCount: 240 }],
       };
@@ -304,7 +317,7 @@ test('production chart keeps small quantities readable alongside a production sp
 test('each workflow route displays only its own page content after sign-in', async () => {
   const issuance = await setup('', '/issuance');
   assert.equal(issuance.nodes.production.hidden, true);
-  assert.equal(issuance.nodes['production-overview'].hidden, true);
+  assert.equal(issuance.nodes['factory-page-title'].textContent, 'Phát hành đến kho');
   assert.equal(issuance.nodes.issuance.hidden, false);
   assert.equal(issuance.nodes.traceability.hidden, true);
   assert.equal(issuance.nodes['nav-issuance'].attributes['aria-current'], 'page');
@@ -529,7 +542,12 @@ test('a slow response cannot replace the newly selected production period', asyn
 
 test('clicking the actual batch detail action opens a visible dialog and loads persisted mapping', async () => {
   const app = await setup('', '/production'); await app.run('refresh()');
-  const button = find(app.nodes['production-history'], 'Xem chi tiết'); assert.ok(button);
+  assert.equal(find(app.nodes['production-history'], 'Xem chi tiết'), undefined);
+  openActions(app, app.nodes['production-history']);
+  const menu = app.context.document.body;
+  const button = find(menu, 'Xem chi tiết');
+  assert.ok(button);
+  assert.equal(findLink(menu, 'In QR lô và thùng carton')?.href, '/api/batches/' + batchId + '/labels?cartons=true');
   await button.onclick();
   assert.equal(app.nodes['batch-dialog'].open, true);
   assert.equal(app.nodes['batch-title'].textContent, batch.code);
@@ -606,10 +624,11 @@ test('lot detail shows actual quantities without treating a historic standard as
 
 test('batch list and detail offer a single sheet with batch and carton labels', async () => {
   const app = await setup('', '/issuance'); await app.run('refresh()');
-  const listLink = findLink(app.nodes.batches, 'In QR lô và thùng carton');
+  openActions(app, app.nodes.batches);
+  const listLink = findLink(app.context.document.body, 'In QR lô và thùng carton');
   assert.ok(listLink); assert.equal(listLink.href, '/api/batches/' + batchId + '/labels?cartons=true'); assert.equal(listLink.target, '_blank');
   assert.equal(findLink(app.nodes.batches, 'In QR lô'), undefined);
-  assert.ok(find(app.nodes.batches, 'Xem chi tiết'));
+  assert.ok(find(app.context.document.body, 'Xem chi tiết'));
   await app.run(`openBatch('${batchId}')`);
   assert.equal(findLink(app.nodes['batch-detail'], 'In QR lô'), undefined);
   assert.equal(findLink(app.nodes['batch-detail'], 'In QR lô và thùng carton').href, '/api/batches/' + batchId + '/labels?cartons=true');
@@ -699,8 +718,9 @@ test('dispatch notes table renders factory dispatch notes with print link and st
   assert.ok(text.includes('Kho Thủ Đức'));
   assert.ok(text.includes('59C-888.88 · Tài xế Ba'));
   assert.ok(text.includes('Đang vận chuyển'));
-  assert.ok(find(app.nodes['dispatch-notes-table'], 'Xem chi tiết'));
-  const printLink = findLink(app.nodes['dispatch-notes-table'], 'In Phiếu (A4)');
+  openActions(app, app.nodes['dispatch-notes-table']);
+  assert.ok(find(app.context.document.body, 'Xem chi tiết'));
+  const printLink = findLink(app.context.document.body, 'In Phiếu (A4)');
   assert.ok(printLink);
   assert.equal(printLink.href, '/api/dispatches/note-1/print');
 });
@@ -1029,7 +1049,8 @@ test('failed standards never enable saving, retry loads real rules and clearing 
   };
   app.run('api = mock');
   await find(n['standards-status'], 'Thử lại').onclick();
-  find(n['line-rules-summary'], 'Cấu hình SKU').onclick();
+  openActions(app, n['line-rules-summary']);
+  await find(app.context.document.body, 'Cấu hình SKU').onclick();
   assert.equal(save.disabled, false);
   n['rule-sku-search'].value = 'sua dau';
   n['rule-sku-search'].oninput();
@@ -1064,7 +1085,8 @@ test('packaging delete identifies the SKU and quantity and only submits on expli
   };
   app.run('api = mock');
   await app.run('loadProductStandards()');
-  const del = find(n['packaging-specs-table'], 'Xóa');
+  openActions(app, n['packaging-specs-table']);
+  const del = find(app.context.document.body, 'Xóa');
   let pending = del.onclick();
   assert.equal(n['confirm-cancel'].focused, true);
   assert.match(n['confirm-body'].textContent, /SKU001.*24 sản phẩm/);
@@ -1076,15 +1098,16 @@ test('packaging delete identifies the SKU and quantity and only submits on expli
   n['confirm-ok'].onclick();
   await pending;
   assert.deepEqual(writes, ['/api/standards/packaging/1']);
-  assert.match(n['packaging-notice'].textContent, /Đã xóa.*SKU001/);
+  assert.match(n.notice.textContent, /Đã xóa.*SKU001/);
 });
 
-test('overview labels the batch count behind the totals and formats quantities in Vietnamese', async () => {
+test('production displays batch history without the summary dashboard', async () => {
   const app = await setup('', '/production');
-  app.context.fixture = { batch, cartonCount: 150, unitCount: 13176 };
+  app.context.fixture = { batch, sku: 'SKU001', cartonCount: 150 };
   app.run("api = async url => url === '/api/batches' ? [fixture] : []");
   await app.run('refresh()');
-  assert.match(app.nodes.stats.textContent, /Trong 1 lô gần nhất.*13\.176/);
+  assert.equal(app.nodes.stats, undefined);
+  assert.match(app.nodes['production-history'].textContent, /150 thùng/);
 });
 
 async function productionEntry(producedQuantity = 100) {
@@ -1189,7 +1212,8 @@ test('a correction drops stale supplement metadata and conflicts require a fresh
 });
 
 test('production history and carton mapping distinguish a mixed lot from a second lot', async () => {
-  const { nodes, run, context } = await setup('', '/production');
+  const app = await setup('', '/production');
+  const { nodes, run, context } = app;
   context.detailFixture = { batch: { ...batch, supplementalCartonCount:5, supplementReason:'replacement', supplementReference:'BB-14' },
     sku:'SKU001', productName:'Sữa', cartonCount:25, unitCount:300, pallets:[] };
   run(`api = async url => url === '/api/batches' ? [detailFixture] : url.includes('/mapping?')
@@ -1197,10 +1221,29 @@ test('production history and carton mapping distinguish a mixed lot from a secon
     : url.startsWith('/api/batches/') ? detailFixture : [];`);
   await run('refresh()');
   assert.match(nodes['production-history'].textContent, /25 thùng.*5 · Bù hàng/);
-  await find(nodes['production-history'], 'Xem chi tiết').onclick();
+  openActions(app, nodes['production-history']);
+  await find(context.document.body, 'Xem chi tiết').onclick();
   assert.match(nodes['batch-detail'].textContent, /20 thùng theo lịch · 5 thùng bổ sung.*BB-14/);
   assert.match(nodes['mapping-results'].textContent, /CID-25.*Bổ sung/);
   assert.equal(run('readyQuantity({ cartonCount: 11, supplementalCartonCount: 2 })'), '11 (gồm 2 bổ sung)');
+});
+
+test('login password visibility toggles without clearing the password and resets with the form', async () => {
+  const { nodes } = await setup();
+  const password = nodes['login-password'];
+  const toggle = nodes['toggle-login-password'];
+  password.value = 'sample password';
+  assert.equal(password.type, 'password');
+  toggle.onclick();
+  assert.equal(password.type, 'text');
+  assert.equal(password.value, 'sample password');
+  assert.equal(toggle.attributes['aria-label'], 'Ẩn mật khẩu');
+  toggle.onclick();
+  assert.equal(password.type, 'password');
+  toggle.onclick();
+  nodes['login-form'].onreset();
+  assert.equal(password.type, 'password');
+  assert.equal(toggle.attributes['aria-label'], 'Hiện mật khẩu');
 });
 
 test('home opens the production schedule online and keeps manual production reachable offline', async () => {

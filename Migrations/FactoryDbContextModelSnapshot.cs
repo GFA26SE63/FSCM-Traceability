@@ -241,7 +241,7 @@ namespace Fscm.Traceability.Migrations
 
                     b.ToTable("FACTORY_LINE_SKU_RULE", null, t =>
                         {
-                            t.HasCheckConstraint("CK_FACTORY_LINE_SKU_Line", "\"ProductionLine\" IN ('A','B','C','D')");
+                            t.HasCheckConstraint("CK_FACTORY_LINE_SKU_Line", "\"ProductionLine\" ~ '^[A-Z]$'");
                         });
                 });
 
@@ -443,9 +443,50 @@ namespace Fscm.Traceability.Migrations
 
                             t.HasCheckConstraint("CK_FACTORY_BATCH_Dates", "\"ProductionDate\" < \"ExpirationDate\"");
 
-                            t.HasCheckConstraint("CK_FACTORY_BATCH_Line", "\"ProductionLine\" IN ('A','B','C','D')");
+                            t.HasCheckConstraint("CK_FACTORY_BATCH_Line", "\"ProductionLine\" ~ '^[A-Z]$'");
 
                             t.HasCheckConstraint("CK_FACTORY_BATCH_Supplement", "(\"SupplementalCartonCount\" = 0 AND \"SupplementReason\" IS NULL AND \"SupplementReference\" IS NULL) OR (\"SupplementalCartonCount\" BETWEEN 1 AND 9999 AND \"ProductionScheduleId\" IS NOT NULL AND \"SupplementReason\" IS NOT NULL AND \"SupplementReason\" IN ('replacement', 'reserve'))");
+                        });
+                });
+
+            modelBuilder.Entity("Fscm.Traceability.Models.FactoryProductionLine", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(1)
+                        .HasColumnType("character varying(1)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("Code");
+
+                    b.ToTable("FACTORY_PRODUCTION_LINE", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_FACTORY_PRODUCTION_LINE_Code", "\"Code\" ~ '^[A-Z]$'");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Code = "A",
+                            Name = "Line A"
+                        },
+                        new
+                        {
+                            Code = "B",
+                            Name = "Line B"
+                        },
+                        new
+                        {
+                            Code = "C",
+                            Name = "Line C"
+                        },
+                        new
+                        {
+                            Code = "D",
+                            Name = "Line D"
                         });
                 });
 

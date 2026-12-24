@@ -46,7 +46,7 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         var b = model.Entity<FactoryProductionBatch>();
         b.ToTable("FACTORY_PRODUCTION_BATCH", t => {
             t.HasCheckConstraint("CK_FACTORY_BATCH_Dates", "\"ProductionDate\" < \"ExpirationDate\"");
-            t.HasCheckConstraint("CK_FACTORY_BATCH_Line", "\"ProductionLine\" IN ('A','B','C','D')");
+            t.HasCheckConstraint("CK_FACTORY_BATCH_Line", "\"ProductionLine\" ~ '^[A-Z]$'");
             t.HasCheckConstraint("CK_FACTORY_BATCH_Supplement",
                 "(\"SupplementalCartonCount\" = 0 AND \"SupplementReason\" IS NULL AND \"SupplementReference\" IS NULL) " +
                 "OR (\"SupplementalCartonCount\" BETWEEN 1 AND 9999 AND \"ProductionScheduleId\" IS NOT NULL " +
@@ -125,9 +125,17 @@ public sealed class FactoryDbContext(DbContextOptions<FactoryDbContext> options)
         schedule.Property(x => x.Period).HasMaxLength(5);
         schedule.Property(x => x.Sku).HasMaxLength(50);
         schedule.Property(x => x.ProductName).HasMaxLength(300);
+        var line = model.Entity<FactoryProductionLine>();
+        line.ToTable("FACTORY_PRODUCTION_LINE", t =>
+            t.HasCheckConstraint("CK_FACTORY_PRODUCTION_LINE_Code", "\"Code\" ~ '^[A-Z]$'"));
+        line.HasKey(x => x.Code);
+        line.Property(x => x.Code).HasMaxLength(1);
+        line.Property(x => x.Name).HasMaxLength(80);
+        line.HasData(new[] { "A", "B", "C", "D" }.Select(code =>
+            new FactoryProductionLine { Code = code, Name = "Line " + code }).ToArray());
         var rule = model.Entity<FactoryLineSkuRule>();
         rule.ToTable("FACTORY_LINE_SKU_RULE", t =>
-            t.HasCheckConstraint("CK_FACTORY_LINE_SKU_Line", "\"ProductionLine\" IN ('A','B','C','D')"));
+            t.HasCheckConstraint("CK_FACTORY_LINE_SKU_Line", "\"ProductionLine\" ~ '^[A-Z]$'"));
         rule.HasKey(x => x.Id);
         rule.Property(x => x.ProductionLine).HasMaxLength(1);
         rule.Property(x => x.Sku).HasMaxLength(50);

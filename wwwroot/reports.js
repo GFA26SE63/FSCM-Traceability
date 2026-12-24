@@ -11,8 +11,13 @@ const reportPageSize = 10;
 
 function initializeFactoryReports() {
   const parts = Object.fromEntries(reportVietnamDate.formatToParts(new Date()).map(({ type, value }) => [type, value]));
-  $('report-from').value = `${parts.year}-${parts.month}-01`;
-  $('report-to').value = `${parts.year}-${parts.month}-${parts.day}`;
+  const reset = () => {
+    $('report-from').value = `${parts.year}-${parts.month}-01`;
+    $('report-to').value = `${parts.year}-${parts.month}-${parts.day}`;
+    $('report-warehouse').value = $('report-line').value = '';
+  };
+  reset();
+  $('clear-report-filters').onclick = () => { reset(); return loadFactoryReport(); };
   $('report-tab-dispatches').onclick = () => switchFactoryReport('dispatches');
   $('report-tab-production').onclick = () => switchFactoryReport('production');
   $('report-filters').onsubmit = event => { event.preventDefault(); loadFactoryReport(); };
@@ -28,6 +33,14 @@ function initializeFactoryReports() {
     const observer = new ResizeObserver(drawProductionTrend);
     observer.observe($('report-chart'));
   }
+  void api('/api/standards').then(({ lines }) => {
+    const selector = $('report-line');
+    const options = new Map(Array.from(selector.options, option => [option.value, option.text]));
+    const previous = selector.value;
+    for (const line of lines ?? []) if (!options.has(line.code)) options.set(line.code, line.name);
+    selector.replaceChildren(...Array.from(options, ([value, name]) => new Option(name, value)));
+    selector.value = previous;
+  }).catch(() => {});
   return switchFactoryReport('dispatches');
 }
 
@@ -84,6 +97,11 @@ async function loadFactoryReport() {
     if (!production && filter && !names.has(filter)) names.set(filter, filterLabel);
     const sheets = production ? renderProductionReport(data, from, to) : renderDispatchReport(data, names, filter);
     const rows = production ? data : data.rows;
+    if (production) {
+      const lines = new Set([...Array.from(selector.options, option => option.value).filter(Boolean), ...rows.map(row => row.productionLine)]);
+      selector.replaceChildren(new Option('Tất cả line', ''), ...Array.from(lines).sort().map(line => new Option(line, line)));
+      selector.value = filter;
+    }
     const hasRows = rows.length > 0;
     if (hasRows) {
       const measures = production ? productionMeasures : quantityMeasures;

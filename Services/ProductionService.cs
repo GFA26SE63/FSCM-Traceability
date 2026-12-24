@@ -20,8 +20,8 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
     public static DateOnly VietnamDate(DateTimeOffset instant) => DateOnly.FromDateTime(instant.ToOffset(TimeSpan.FromHours(7)).DateTime);
     public static void Validate(SimulateProductionRequest data, DateOnly today)
     {
-        if (!Regex.IsMatch(data.FactoryCode ?? "", "^[A-Z0-9]{1,12}$") || !new[] { "A", "B", "C", "D" }.Contains(data.ProductionLine))
-            throw FactoryException.Validation("Mã nhà máy gồm 1–12 chữ in hoa/số; line là A, B, C hoặc D.");
+        if (!Regex.IsMatch(data.FactoryCode ?? "", "^[A-Z0-9]{1,12}$") || !IsLineCode(data.ProductionLine))
+            throw FactoryException.Validation("Mã nhà máy gồm 1–12 chữ in hoa/số; mã line là một chữ cái in hoa.");
         if (data.ProductionDate == default || data.ProductionDate > today)
             throw FactoryException.Validation("Nhập ngày sản xuất hợp lệ, không ở tương lai.");
         if (data.CartonCount is < 1 or > 9999)
@@ -135,7 +135,8 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
     {
         var specs = await source.Set<FactorySkuPackagingSpec>().AsNoTracking().OrderBy(x => x.Sku).ToArrayAsync(ct);
         var rules = await source.Set<FactoryLineSkuRule>().AsNoTracking().OrderBy(x => x.ProductionLine).ThenBy(x => x.Sku).ToArrayAsync(ct);
-        return new(specs, rules);
+        var lines = await source.Set<FactoryProductionLine>().AsNoTracking().OrderBy(x => x.Code).ToArrayAsync(ct);
+        return new(specs, rules, lines);
     }
 
     public async Task<FactorySkuPackagingSpec> UpsertPackagingSpecAsync(UpsertPackagingSpecRequest request, Guid actor, string accessToken, CancellationToken ct)
@@ -184,8 +185,8 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
 
     public async Task<FactoryLineSkuRule[]> SetLineSkusAsync(SetLineSkusRequest request, Guid actor, string accessToken, CancellationToken ct)
     {
-        if (!new[] { "A", "B", "C", "D" }.Contains(request.ProductionLine))
-            throw FactoryException.Validation("Line sản xuất phải là A, B, C hoặc D.");
+        if (!IsLineCode(request.ProductionLine))
+            throw FactoryException.Validation("Mã line phải là một chữ cái từ A đến Z.");
         var productIds = (request.ProductIds ?? []).Distinct().ToArray();
         var products = await fscm.ProductsAsync(accessToken, ct);
         var byId = products.Where(p => p.Status == "Published").ToDictionary(p => p.Id);
@@ -195,6 +196,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
         var now = clock.GetUtcNow();
         return await AtomicResult(async () =>
         {
+            await RequireLineAsync(request.ProductionLine, ct);
             var current = await source.Set<FactoryLineSkuRule>().Where(x => x.ProductionLine == request.ProductionLine).ToArrayAsync(ct);
             source.RemoveRange(current);
             var next = productIds.Select(id =>
@@ -230,6 +232,7 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
                 if (previous.RequestHash != hash) throw FactoryException.Conflict("Khóa thao tác đã dùng cho nội dung khác.");
                 return previous.Id;
             }
+            await RequireLineAsync(data.ProductionLine, ct);
             var (product, offlineSyncedAt) = await skuMaster.ProductForProductionAsync(data.ProductId, accessToken, offline, ct);
             if (product.Status != "Published") throw FactoryException.Validation("Chọn SKU đang phát hành.");
             if (product.ShelfLifeHours <= 0)

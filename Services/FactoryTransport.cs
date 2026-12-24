@@ -60,6 +60,28 @@ public sealed partial class ProductionService
         return item;
     }, ct);
 
+    public Task DeleteVehicleAsync(Guid id, CancellationToken ct) => AtomicResult(async () =>
+    {
+        var item = await source.Set<FactoryVehicle>().FindAsync([id], ct)
+            ?? throw FactoryException.NotFound("Không tìm thấy xe.");
+        if (await source.Set<FactoryDispatchNote>().AnyAsync(x => x.VehicleId == id, ct))
+            throw FactoryException.Conflict("Xe đã có trên phiếu xuất. Có thể chỉnh sửa để ngừng sử dụng.");
+        source.Remove(item);
+        await source.SaveChangesAsync(ct);
+        return true;
+    }, ct);
+
+    public Task DeleteDriverAsync(Guid id, CancellationToken ct) => AtomicResult(async () =>
+    {
+        var item = await source.Set<FactoryDriver>().FindAsync([id], ct)
+            ?? throw FactoryException.NotFound("Không tìm thấy tài xế.");
+        if (await source.Set<FactoryDispatchNote>().AnyAsync(x => x.DriverId == id, ct))
+            throw FactoryException.Conflict("Tài xế đã có trên phiếu xuất. Có thể chỉnh sửa để ngừng sử dụng.");
+        source.Remove(item);
+        await source.SaveChangesAsync(ct);
+        return true;
+    }, ct);
+
     private async Task<(FactoryVehicle Vehicle, FactoryDriver Driver)> ResolveTransportAsync(Guid? vehicleId, Guid? driverId, CancellationToken ct)
     {
         var vehicle = await source.Set<FactoryVehicle>().AsNoTracking().SingleOrDefaultAsync(x => x.Id == vehicleId && x.IsActive, ct)
