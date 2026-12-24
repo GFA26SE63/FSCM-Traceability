@@ -1,5 +1,7 @@
 const factoryTransport = (() => {
   let catalog = { vehicles: [], drivers: [] }, error = '', loaded = false;
+  let currentTab = 'vehicles';
+  const paging = { vehicles: { page: 1, size: 10 }, drivers: { page: 1, size: 10 } };
   const active = key => catalog[key].filter(item => item.isActive);
   function fill(select, key, label) {
     const value = select.value;
@@ -12,9 +14,9 @@ const factoryTransport = (() => {
     select.value = active(key).some(item => item.id === value) ? value : '';
   }
   function hint() {
-    const text = el('p', null, 'muted transport-hint');
-    text.append(document.createTextNode(error || 'Xe và tài xế được quản lý tại '), link('Xe và tài xế', '/master-data/transport', '_self'));
-    if (error) text.append(button('Thử tải lại', load, 'btn-sm'));
+    const text = el('p', error, 'transport-hint error');
+    text.hidden = !error;
+    if (error) text.append(button('Tải lại', load, 'btn-sm'));
     return text;
   }
   function fields() {
@@ -26,6 +28,7 @@ const factoryTransport = (() => {
     vehicleLabel.append(vehicle); driverLabel.append(driver);
     const help = el('div', null, 'transport-hint');
     help.setAttribute('data-transport-hint', '');
+    help.hidden = !error;
     help.append(hint());
     return { vehicle, driver, nodes: [vehicleLabel, driverLabel, help] };
   }
@@ -38,28 +41,55 @@ const factoryTransport = (() => {
   function ready() {
     if ($('ready-vehicle-number')) fill($('ready-vehicle-number'), 'vehicles', 'xe');
     if ($('ready-driver-name')) fill($('ready-driver-name'), 'drivers', 'tài xế');
-    if ($('ready-transport-hint')) $('ready-transport-hint').replaceChildren(hint());
+    if ($('ready-transport-hint')) {
+      $('ready-transport-hint').hidden = !error;
+      $('ready-transport-hint').replaceChildren(hint());
+    }
   }
   function render() {
     ready();
     for (const select of document.querySelectorAll?.('[data-transport-options]') ?? [])
       fill(select, select.getAttribute('data-transport-options'), select.getAttribute('data-transport-options') === 'vehicles' ? 'xe' : 'tài xế');
-    for (const help of document.querySelectorAll?.('[data-transport-hint]') ?? []) help.replaceChildren(hint());
+    for (const help of document.querySelectorAll?.('[data-transport-hint]') ?? []) {
+      help.hidden = !error;
+      help.replaceChildren(hint());
+    }
     const container = $('factory-transport-tables');
     if (!container) return;
-    if (error) { container.replaceChildren(el('p', error, 'error'), button('Thử tải lại', load)); return; }
-    const actions = (kind, item) => {
-      const row = el('div', null, 'row-actions');
-      row.append(button('Sửa', () => edit(kind, item), 'btn-sm'));
-      return row;
+    if (error) { container.replaceChildren(el('p', error, 'error')); return; }
+    const vehicles = currentTab === 'vehicles';
+    const actions = item => {
+      const name = vehicles ? item.plateNumber : item.fullName;
+      return rowMenu(name, [
+        button('Chỉnh sửa', () => edit(currentTab, item)),
+        deleteCatalogAction({
+          path: '/api/transport/' + currentTab + '/' + encodeURIComponent(item.id),
+          title: vehicles ? 'Xóa xe?' : 'Xóa tài xế?',
+          message: `Xóa ${name} khỏi danh mục vận chuyển?`,
+          reload: load,
+          success: 'Đã xóa khỏi danh mục vận chuyển.'
+        })
+      ]);
     };
-    container.replaceChildren(
-      el('h4', 'Xe vận chuyển'),
-      table(['Biển số', 'Loại xe', 'Sức chứa (thùng)', 'Trạng thái', 'Thao tác'],
-        catalog.vehicles.map(item => [item.plateNumber, item.vehicleType, item.capacity.toLocaleString('vi-VN'), item.isActive ? 'Hoạt động' : 'Ngừng sử dụng', actions('vehicles', item)])),
-      el('h4', 'Tài xế'),
-      table(['Mã', 'Họ tên', 'Điện thoại', 'Giấy phép lái xe', 'Trạng thái', 'Thao tác'],
-        catalog.drivers.map(item => [item.code, item.fullName, item.phone, item.licenseNumber, item.isActive ? 'Hoạt động' : 'Ngừng sử dụng', actions('drivers', item)])));
+    const state = item => item.isActive ? 'Hoạt động' : 'Ngừng sử dụng';
+    const headers = vehicles ? ['Biển số', 'Loại xe', 'Sức chứa (thùng)', 'Trạng thái', 'Thao tác']
+      : ['Mã', 'Họ tên', 'Điện thoại', 'Giấy phép lái xe', 'Trạng thái', 'Thao tác'];
+    const rows = catalog[currentTab].map(item => vehicles
+      ? [item.plateNumber, item.vehicleType, item.capacity.toLocaleString('vi-VN'), state(item), actions(item)]
+      : [item.code, item.fullName, item.phone, item.licenseNumber, state(item), actions(item)]);
+    renderPagedList(container, headers, rows, paging[currentTab]);
+  }
+  function selectTab(tab) {
+    currentTab = tab;
+    $('factory-transport-list-title').textContent = tab === 'vehicles' ? 'Danh sách xe' : 'Danh sách tài xế';
+    $('add-factory-vehicle').hidden = tab !== 'vehicles';
+    $('add-factory-driver').hidden = tab !== 'drivers';
+    for (const type of ['vehicles', 'drivers']) {
+      const control = $('transport-tab-' + type);
+      control.classList.toggle('active', type === tab);
+      control.setAttribute('aria-pressed', String(type === tab));
+    }
+    render();
   }
   async function load() {
     error = '';
@@ -116,5 +146,5 @@ const factoryTransport = (() => {
     dialog.showModal();
     controls[vehicle ? (item ? 'vehicleType' : 'plateNumber') : (item ? 'fullName' : 'code')].focus();
   }
-  return { load, fields, read, ready, edit };
+  return { load, fields, read, ready, edit, selectTab };
 })();

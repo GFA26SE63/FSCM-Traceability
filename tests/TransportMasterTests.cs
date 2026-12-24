@@ -23,6 +23,33 @@ public sealed class TransportMasterTests
     }
 
     [PostgresFact]
+    public async Task Production_line_catalog_seeds_existing_codes_and_supports_new_lines()
+    {
+        var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("FSCM_FACTORY_TEST_POSTGRES"))
+        { Database = "fscm_factory_lines_" + Guid.NewGuid().ToString("N")[..8] };
+        await using var db = new FactoryDbContext(new DbContextOptionsBuilder<FactoryDbContext>().UseNpgsql(connection.ConnectionString).Options);
+        var ct = CancellationToken.None;
+        try
+        {
+            await db.Database.MigrateAsync(ct);
+            var gateway = DispatchProxy.Create<IFscmGateway, TransportGateway>();
+            var service = new ProductionService(db, gateway, TimeProvider.System,
+                new FactorySkuMasterService(db, gateway, new ConfigurationBuilder().Build(), TimeProvider.System));
+            Assert.Equal(new[] { "A", "B", "C", "D" }, (await service.GetStandardsAsync(ct)).Lines.Select(line => line.Code));
+            var line = await service.SaveProductionLineAsync(null, new(" e ", "Line sữa"), ct);
+            Assert.Equal("E", line.Code);
+            Assert.Equal("Line lạnh", (await service.SaveProductionLineAsync("E", new("E", "Line lạnh"), ct)).Name);
+            await Assert.ThrowsAsync<FactoryException>(() => service.SaveProductionLineAsync("E", new("F", "Line F"), ct));
+            await service.DeleteProductionLineAsync("E", ct);
+            Assert.DoesNotContain((await service.GetStandardsAsync(ct)).Lines, line => line.Code == "E");
+        }
+        finally
+        {
+            await db.Database.EnsureDeletedAsync(ct);
+        }
+    }
+
+    [PostgresFact]
     public async Task Catalog_and_every_dispatch_path_use_active_records_and_preserve_history()
     {
         var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("FSCM_FACTORY_TEST_POSTGRES"))
@@ -66,6 +93,12 @@ public sealed class TransportMasterTests
             var note = await service.CreateDispatchNoteAsync(request, actor, "Admin", "token", ct);
             var issued = await db.Set<FactoryDispatchNote>().AsNoTracking().SingleAsync(x => x.Id == note.Id, ct);
             Assert.Equal(vehicle.Id, issued.VehicleId);
+            await Assert.ThrowsAsync<FactoryException>(() => service.DeleteVehicleAsync(vehicle.Id, ct));
+            await Assert.ThrowsAsync<FactoryException>(() => service.DeleteDriverAsync(driver.Id, ct));
+            var unusedVehicle = await service.SaveVehicleAsync(null, vehicleRequest with { PlateNumber = "59C-123.46" }, actor, ct);
+            var unusedDriver = await service.SaveDriverAsync(null, driverRequest with { Code = "TX02", LicenseNumber = "GPLX02" }, actor, ct);
+            await service.DeleteVehicleAsync(unusedVehicle.Id, ct);
+            await service.DeleteDriverAsync(unusedDriver.Id, ct);
             Assert.Equal(driver.Id, issued.DriverId);
             Assert.Equal("Nguyễn Văn A", issued.DriverName);
             var batch2 = await SeedPalletAsync(db, 2);

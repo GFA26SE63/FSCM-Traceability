@@ -210,23 +210,6 @@ button:disabled {
   border-radius: 30px;
   font-size: 12px;
 }
-.stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-  margin-bottom: 24px;
-}
-.stat {
-  background: #e7efef;
-  border: 1px solid #d7e3e4;
-  padding: 18px 22px;
-  border-radius: 11px;
-}
-.stat strong {
-  display: block;
-  font-size: 25px;
-  margin-top: 6px;
-}
 .table-wrap {
   overflow: auto;
 }
@@ -284,11 +267,6 @@ td button {
   gap: 12px;
   font-size: 12px;
   flex: 0 0 auto;
-}
-#session button {
-  background: transparent;
-  border-color: #66828a;
-  color: #fff;
 }
 .detail-grid {
   display: flex;
@@ -351,12 +329,6 @@ footer {
   .panel {
     padding: 18px;
   }
-  .stats {
-    gap: 8px;
-  }
-  .stat {
-    padding: 14px;
-  }
   .scan {
     align-items: stretch;
     flex-direction: column;
@@ -384,9 +356,6 @@ footer {
   }
   .wide {
     grid-column: auto;
-  }
-  .stats {
-    grid-template-columns: 1fr;
   }
   .form-footer {
     align-items: stretch;
@@ -1594,11 +1563,6 @@ input[readonly] {
   .nav-submenu { max-width: 174px; }
 }
 
-.stats-scope {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 16px;
-}
 #standards-status,
 #line-sku-dialog .confirm-actions {
   display: flex;
@@ -1776,5 +1740,4 @@ input[readonly] {
   #production-form .fields input, #production-form .fields select { padding-inline: 5px; }
   #supplement-fields { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   #production-fill { font-size: 13px; }
-  #production-history .row-actions { flex-wrap: wrap; }
 }

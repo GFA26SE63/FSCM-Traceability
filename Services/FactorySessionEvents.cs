@@ -15,7 +15,7 @@ public sealed class FactorySessionEvents(IFscmGateway fscm) : CookieAuthenticati
 {
     public static ClaimsPrincipal Principal(FscmUser user) => new(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()), new Claim(ClaimTypes.Name, user.FullName),
-        new Claim(ClaimTypes.Role, user.Role)], CookieAuthenticationDefaults.AuthenticationScheme));
+        new Claim(ClaimTypes.Role, user.Role), new Claim(ClaimTypes.Email, user.Email ?? "")], CookieAuthenticationDefaults.AuthenticationScheme));
     public static void Store(AuthenticationProperties properties, FscmSession session) => properties.StoreTokens([
         new AuthenticationToken { Name = "access_token", Value = session.AccessToken },
         new AuthenticationToken { Name = "refresh_token", Value = session.RefreshToken }]);

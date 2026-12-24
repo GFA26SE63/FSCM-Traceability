@@ -8,6 +8,8 @@ public interface IFscmGateway
 {
     Task<FscmSession> LoginAsync(LoginRequest request, CancellationToken ct);
     Task<FscmSession> RefreshAsync(string token, CancellationToken ct);
+    Task VerifyPasswordAsync(VerifyFactoryPasswordRequest request, string accessToken, CancellationToken ct);
+    Task<FscmSession> ChangePasswordAsync(ChangeFactoryPasswordRequest request, string accessToken, CancellationToken ct);
     Task<FscmUser> MeAsync(string accessToken, CancellationToken ct);
     Task<FscmProduct> ProductAsync(Guid id, string accessToken, CancellationToken ct);
     Task<FscmWarehouse> WarehouseAsync(Guid id, string accessToken, CancellationToken ct);
@@ -25,7 +27,7 @@ public interface IFscmGateway
 public sealed class FscmGateway(HttpClient http, IConfiguration configuration, PublishedScheduleCache? schedules = null) : IFscmGateway
 {
     private async Task<T> Send<T>(HttpMethod method, string path, object? body, string? token, CancellationToken ct,
-        string? notFoundMessage = null, string? integrationKey = null, int? timeoutSeconds = null)
+        string? notFoundMessage = null, string? integrationKey = null, int? timeoutSeconds = null, bool passwordRequest = false, Func<HttpResponseMessage, CancellationToken, Task<T>>? read = null)
     {
         using var request = new HttpRequestMessage(method, path);
         if (body is not null) request.Content = JsonContent.Create(body);
@@ -41,9 +43,20 @@ public sealed class FscmGateway(HttpClient http, IConfiguration configuration, P
                 throw FactoryException.NotFound(notFoundMessage);
             if ((int)response.StatusCode >= 500)
                 throw FactoryException.FscmUnavailable();
+            if (passwordRequest && !response.IsSuccessStatusCode)
+            {
+                PasswordError? error = null;
+                try { error = await response.Content.ReadFromJsonAsync<PasswordError>(requestToken); }
+                catch (System.Text.Json.JsonException) { }
+                var fallback = response.StatusCode == HttpStatusCode.BadRequest && path == "api/v1/auth/password/change/verify"
+                    ? "Mật khẩu sai, vui lòng thử lại."
+                    : "Yêu cầu đổi mật khẩu thất bại.";
+                throw new FactoryException((int)response.StatusCode, error?.Detail ?? error?.Title ?? error?.Message ?? fallback);
+            }
             if (!response.IsSuccessStatusCode)
                 throw new FactoryException(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? (int)response.StatusCode : 502,
                     "FSCM từ chối yêu cầu. Kiểm tra tài khoản và kết nối FSCM.");
+            if (read is not null) return await read(response, requestToken);
             return await response.Content.ReadFromJsonAsync<T>(requestToken) ?? throw new FactoryException(502, "FSCM trả dữ liệu không hợp lệ.");
         }
         catch (HttpRequestException) { throw FactoryException.FscmUnavailable(); }
@@ -51,6 +64,12 @@ public sealed class FscmGateway(HttpClient http, IConfiguration configuration, P
     }
     public Task<FscmSession> LoginAsync(LoginRequest request, CancellationToken ct) => Send<FscmSession>(HttpMethod.Post, "api/v1/auth/login", request, null, ct);
     public Task<FscmSession> RefreshAsync(string token, CancellationToken ct) => Send<FscmSession>(HttpMethod.Post, "api/v1/auth/refresh", new { refreshToken = token }, null, ct);
+    private sealed record PasswordError(string? Detail, string? Title, string? Message);
+    public Task VerifyPasswordAsync(VerifyFactoryPasswordRequest request, string token, CancellationToken ct) =>
+        Send<bool>(HttpMethod.Post, "api/v1/auth/password/change/verify", request, token, ct,
+            passwordRequest: true, read: (_, _) => Task.FromResult(true));
+    public Task<FscmSession> ChangePasswordAsync(ChangeFactoryPasswordRequest request, string token, CancellationToken ct) =>
+        Send<FscmSession>(HttpMethod.Post, "api/v1/auth/password/change", request, token, ct, passwordRequest: true);
     public Task<FscmUser> MeAsync(string token, CancellationToken ct) => Send<FscmUser>(HttpMethod.Get, "api/v1/auth/me", null, token, ct, timeoutSeconds: 4);
     public Task<FscmProduct> ProductAsync(Guid id, string token, CancellationToken ct) =>
         Send<FscmProduct>(HttpMethod.Get, $"api/v1/products/{id}", null, token, ct, "Không tìm thấy sản phẩm trong FSCM.", timeoutSeconds: 4);

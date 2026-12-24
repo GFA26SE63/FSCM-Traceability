@@ -112,6 +112,12 @@ public sealed class FactorySkuPackagingSpec
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
+public sealed class FactoryProductionLine
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
 public sealed class FactoryLineSkuRule
 {
     public Guid Id { get; set; }

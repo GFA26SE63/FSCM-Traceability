@@ -4,50 +4,54 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
-    <link rel="stylesheet" href="/app.css?v=factory-replacement-layout-1" />
+    <link rel="stylesheet" href="/app.css?v=portal-layout-2" />
     <link rel="stylesheet" href="/schedules.css?v=2" />
+    <link rel="stylesheet" href="/portal.css?v=4" />
     <script src="/report-workbook.js" defer></script>
-    <script src="/reports.js?v=factory-reports-5" defer></script>
-    <script src="/transport.js?v=2" defer></script>
+    <script src="/reports.js?v=portal-layout-1" defer></script>
+    <script src="/transport.js?v=portal-layout-1" defer></script>
     <script src="/schedules.js?v=2" defer></script>
     <script src="/production.js?v=2" defer></script>
-    <script src="/app.js?v=factory-replacement-layout-2" defer></script>
+    <script src="/app.js?v=portal-layout-4" defer></script>
   </head>
   <body>
-    <header>
-      <a class="brand" href="/" aria-label="Về trang mặc định FSCM Traceability">
+    <header class="portal-topbar">
+      <a class="brand login-brand" href="/" aria-label="Trang chủ FSCM Traceability">
         <img class="brand-logo" src="/fscm-logo.png" alt="FSCM" />
-        <div>
-          <strong>FACTORY TRACEABILITY</strong
-          ><small>Sản xuất · Đóng hàng · Truy xuất</small>
-        </div>
+        <strong>FSCM Traceability</strong>
       </a>
-      <div id="session"></div>
+      <button type="button" id="toggle-factory-menu" aria-expanded="false" aria-controls="main-nav">Danh mục</button>
+      <nav class="breadcrumbs" aria-label="Điều hướng phân cấp" id="factory-breadcrumbs">
+        <a href="/">FSCM Traceability</a><span aria-hidden="true">/</span>
+        <span id="breadcrumb-current" aria-current="page"></span>
+      </nav>
     </header>
-    <aside id="main-nav" class="sidebar" aria-label="Quy trình traceability" hidden>
-      <div class="sidebar-title">ĐIỀU HÀNH NHÀ MÁY</div>
+    <aside id="main-nav" class="sidebar" aria-label="Danh mục chức năng" hidden>
+      <a class="brand" href="/" aria-label="Về trang chủ Traceability">
+        <img class="brand-logo" src="/fscm-logo.png" alt="" /><strong>FSCM Traceability</strong>
+      </a>
       <nav class="sidebar-menu">
         <details id="nav-production-group" class="nav-group">
-          <summary><span class="nav-index">01</span><span>Sản xuất</span></summary>
+          <summary data-icon="calendar-days">Sản xuất</summary>
           <div class="nav-submenu">
-            <a id="nav-production-schedules" href="/production-schedules">Lịch sản xuất</a>
-            <a id="nav-production" href="/production">Lô đã sản xuất</a>
-            <a id="nav-replenishments" href="/production-replenishments">Sản xuất bù hàng</a>
+            <a id="nav-production-schedules" href="/production-schedules" data-icon="calendar-days">Lịch sản xuất</a>
+            <a id="nav-production" href="/production" data-icon="boxes">Lô đã sản xuất</a>
+            <a id="nav-replenishments" href="/production-replenishments" data-icon="package-plus">Sản xuất bù hàng</a>
           </div>
         </details>
-        <a id="nav-issuance" href="/issuance"><span class="nav-index">02</span><span>Phát hành đến kho</span></a>
-        <a id="nav-traceability" href="/traceability"><span class="nav-index">03</span><span>Truy xuất nguồn gốc</span></a>
+        <a id="nav-issuance" href="/issuance" data-icon="package-minus">Phát hành đến kho</a>
+        <a id="nav-traceability" href="/traceability" data-icon="scan-line">Truy xuất nguồn gốc</a>
         <details id="nav-master-data-group" class="nav-group">
-          <summary><span class="nav-index">04</span><span>Master Data</span></summary>
+          <summary data-icon="sliders-horizontal">Danh mục</summary>
           <div class="nav-submenu">
-            <a id="nav-master-data" href="/master-data">Cấu hình line và quy chuẩn sản xuất</a>
-            <a id="nav-master-transport" href="/master-data/transport">Xe và tài xế</a>
-            <a id="nav-master-sync" href="/master-data/synchronization">Đồng bộ dữ liệu</a>
+            <a id="nav-master-data" href="/master-data" data-icon="settings">Cấu hình line và quy chuẩn sản xuất</a>
+            <a id="nav-master-transport" href="/master-data/transport" data-icon="car-front">Xe và tài xế</a>
+            <a id="nav-master-sync" href="/master-data/synchronization" data-icon="arrow-left-right">Đồng bộ dữ liệu</a>
           </div>
         </details>
-        <a id="nav-reports" href="/reports"><span class="nav-index">05</span><span>Báo cáo nhà máy</span></a>
+        <a id="nav-reports" href="/reports" data-icon="chart-no-axes-column-increasing">Báo cáo nhà máy</a>
       </nav>
-      <p class="sidebar-note">Quản lý lô và hành trình thùng carton từ nhà máy đến kho.</p>
+      <div id="session" class="factory-session"></div>
     </aside>
     <main>
       <div id="notice" role="status" aria-live="polite"></div>
@@ -67,41 +71,25 @@
             >Email / số điện thoại<input
               name="identifier"
               autocomplete="username"
-              required /></label
-          ><label
-            >Mật khẩu<input
-              name="password"
-              type="password"
-              autocomplete="current-password"
-              required /></label
-          ><button class="primary">Đăng nhập</button>
+              required /></label>
+          <div class="factory-password-field">
+            <label>Mật khẩu<input id="login-password" name="password" type="password" autocomplete="current-password" required /></label>
+            <button id="toggle-login-password" class="factory-password-toggle" type="button" aria-label="Hiện mật khẩu" aria-controls="login-password"></button>
+          </div>
+          <button class="primary">Đăng nhập</button>
         </form>
       </section>
       <div id="workspace" hidden>
         <div id="standards-status" role="status" hidden></div>
-        <div class="page-header">
-          <nav class="breadcrumbs" aria-label="Điều hướng phân cấp">
-            <a href="/">Trang chủ</a>
-            <span aria-hidden="true">/</span>
-            <span id="breadcrumb-current" aria-current="page">Lô đã sản xuất</span>
-          </nav>
-          <div id="production-overview" class="intro">
-            <div>
-              <span class="eyebrow">01 · SẢN XUẤT</span>
-              <h1>Lô đã sản xuất</h1>
-              <p>Chọn SKU trong lịch ngày để ghi nhận sản lượng và cấp mã.</p>
-            </div>
-            <div class="row-actions">
-              <a class="button production-start" href="/production-schedules">Mở lịch sản xuất</a>
-              <button id="refresh">Làm mới</button>
-            </div>
-          </div>
-        </div>
-        <div id="stats" class="stats"></div>
+        <div class="portal-page-header"><h1 id="factory-page-title">Lô đã sản xuất</h1></div>
         <section id="production" class="panel workflow-section">
           <div class="section-title">
             <h2>Lịch sử cấp mã</h2>
-            <button type="button" id="start-manual-production">Tạo lô thủ công</button>
+            <div class="row-actions">
+              <a class="button" href="/production-schedules">Mở lịch sản xuất</a>
+              <button type="button" id="refresh">Tải lại</button>
+              <button type="button" id="start-manual-production" class="primary">Tạo lô thủ công</button>
+            </div>
           </div>
           <div id="production-history"></div>
         </section>
@@ -129,10 +117,6 @@
               /></label>
               <label
                 >Line sản xuất<select name="productionLine" id="production-line">
-                  <option>A</option>
-                  <option>B</option>
-                  <option>C</option>
-                  <option>D</option>
                 </select></label
               >
               <div id="production-picker" class="wide picker-field">
@@ -196,8 +180,7 @@
         <section id="production-schedules" class="panel workflow-section" hidden>
           <div class="px-head">
             <div>
-              <div class="px-title"><h1>Lịch sản xuất</h1><span class="px-lock">Đã công bố</span></div>
-              <div class="px-meta">Chọn ngày để ghi nhận sản lượng theo kế hoạch từ FSCM.</div>
+              <div class="px-title"><h2>Lịch theo kỳ</h2><span class="px-lock">Đã công bố</span></div>
             </div>
             <button type="button" id="schedule-refresh">Tải lại</button>
           </div>
@@ -205,7 +188,7 @@
             <div class="px-period">
               <button type="button" id="schedule-prev" class="px-arrow" aria-label="Kỳ trước">‹</button>
               <label class="px-pick">
-                <span id="schedule-range"></span><span aria-hidden="true">⌄</span>
+                <span id="schedule-range"></span><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg#icon-chevron-down"></use></svg>
                 <input id="schedule-date" type="date" min="0001-01-01" max="9999-12-31" aria-label="Chọn ngày trong kỳ" required />
               </label>
               <button type="button" id="schedule-next" class="px-arrow" aria-label="Kỳ sau">›</button>
@@ -259,56 +242,50 @@
           </dialog>
         </section>
         <section id="issuance" class="panel workflow-section">
-          <div class="section-title">
-            <div>
-              <span class="eyebrow">02 · PHÁT HÀNH ĐẾN KHO</span>
-              <h2>Xuất carton từ nhà máy đến kho</h2>
-            </div>
             <div class="issuance-subtabs">
               <button type="button" id="tab-ready-pallets" class="subtab-btn active">Lập phiếu xuất xưởng</button>
               <button type="button" id="tab-dispatch-notes" class="subtab-btn">Sổ phiếu xuất kho nhà máy</button>
               <button type="button" id="tab-batch-list" class="subtab-btn">Lô sản xuất gần đây</button>
             </div>
-          </div>
 
           <!-- View 1: Lập phiếu xuất xưởng (Xuất theo số thùng sẵn sàng) -->
           <div id="view-ready-pallets" class="issuance-view">
             <div class="dispatch-toolbar">
               <div class="dispatch-action-card">
                 <div class="card-title"><strong>Thông tin lập phiếu xuất xưởng</strong></div>
-                <div class="card-fields">
+                <div class="card-fields filter-grid">
                   <label>Kho nhận hàng (*)<select id="ready-destination-warehouse" required><option value="">-- Chọn kho đích tiếp nhận --</option></select></label>
                   <label>Biển số xe (*)<select id="ready-vehicle-number" required disabled><option value="">Đang tải danh mục…</option></select></label>
                   <label>Tài xế (*)<select id="ready-driver-name" required disabled><option value="">Đang tải danh mục…</option></select></label>
-                  <div id="ready-transport-hint" class="wide"></div>
-                  <label class="wide-field">Ghi chú xuất xưởng<input id="ready-dispatch-note" placeholder="VD: Xuất hàng theo đơn điều chuyển" maxlength="200" /></label>
+                  <label class="filter-search">Ghi chú xuất xưởng<input id="ready-dispatch-note" placeholder="VD: Xuất hàng theo đơn điều chuyển" maxlength="200" /></label>
                 </div>
+                <div id="ready-transport-hint" hidden></div>
                 <div class="dispatch-summary-row">
                   <span id="ready-selected-summary" class="summary-text">0 thùng</span>
                   <button type="button" id="btn-create-dispatch" class="primary" disabled>Tạo phiếu xuất xưởng</button>
                 </div>
               </div>
-              <div class="dispatch-filters-bar">
-                <input id="ready-search" placeholder="Tìm theo lô, SKU hoặc sản phẩm…" autocomplete="off" />
+              <div class="filter-box"><h2>Bộ lọc nâng cao</h2><div class="dispatch-filters-bar filter-grid">
+                <input class="filter-search" id="ready-search" placeholder="Tìm theo lô, SKU hoặc sản phẩm…" autocomplete="off" />
                 <select id="ready-sku-filter"><option value="">Tất cả SKU</option></select>
                 <select id="ready-sort" aria-label="Sắp xếp lô hàng theo ngày sản xuất">
                   <option value="newest">Mới nhất</option>
                   <option value="oldest">Cũ nhất</option>
                 </select>
-                <span id="ready-pallet-count-label" class="muted"></span>
-              </div>
+                <button id="clear-ready-filters" type="button">Xóa lọc</button>
+              </div></div>
             </div>
-            <div id="ready-pallets-table" class="table-wrap"></div>
+            <section class="list-box">
+              <div class="section-title"><h2>Danh sách lô sẵn sàng xuất</h2><button id="refresh-ready" type="button">Tải lại</button></div>
+              <span id="ready-pallet-count-label" class="muted"></span>
+              <div id="ready-pallets-table" class="table-wrap"></div>
+            </section>
           </div>
 
           <!-- View 2: Sổ phiếu xuất kho nhà máy (Lịch sử PXN) -->
           <div id="view-dispatch-notes" class="issuance-view" hidden>
-            <div class="view-header">
-              <p class="muted">Lưu vết và quản lý toàn bộ phiếu xuất xưởng (PXN) đã lập tại nhà máy, tra cứu tình trạng tiếp nhận và in phiếu xuất kho kiêm vận chuyển nội bộ.</p>
-              <button type="button" id="btn-refresh-dispatches" class="btn-sm">Làm mới sổ xuất</button>
-            </div>
-            <div class="dispatch-filters-bar">
-              <input id="dispatch-notes-search" type="search" aria-label="Tìm phiếu xuất theo mã PXN, kho nhận, biển số hoặc tài xế" placeholder="Mã PXN, kho, xe, tài xế…" maxlength="200" autocomplete="off" />
+            <div class="filter-box"><h2>Bộ lọc nâng cao</h2><div class="dispatch-filters-bar filter-grid">
+              <input class="filter-search" id="dispatch-notes-search" type="search" aria-label="Tìm phiếu xuất theo mã PXN, kho nhận, biển số hoặc tài xế" placeholder="Mã PXN, kho, xe, tài xế…" maxlength="200" autocomplete="off" />
               <select id="dispatch-notes-sort" aria-label="Sắp xếp theo thời gian xuất xưởng">
                 <option value="newest">Mới nhất</option>
                 <option value="oldest">Cũ nhất</option>
@@ -319,26 +296,31 @@
                 <option value="PartiallyReceived">Đã nhận một phần</option>
                 <option value="Received">Đã nhận kho</option>
               </select>
-            </div>
-            <div id="dispatch-notes-table" class="table-wrap"></div>
-            <nav id="dispatch-notes-pager" class="mapping-pager" aria-label="Phân trang phiếu xuất"></nav>
+              <button id="clear-dispatch-filters" type="button">Xóa lọc</button>
+            </div></div>
+            <section class="list-box">
+              <div class="section-title"><h2>Danh sách phiếu xuất kho nhà máy</h2><button type="button" id="btn-refresh-dispatches">Tải lại</button></div>
+              <div id="dispatch-notes-table" class="table-wrap"></div>
+              <nav id="dispatch-notes-pager" class="mapping-pager" aria-label="Phân trang phiếu xuất"></nav>
+            </section>
           </div>
 
           <!-- View 3: Danh sách lô sản xuất (Batch list) -->
           <div id="view-batch-list" class="issuance-view" hidden>
-            <p class="muted">Danh sách 100 lô sản xuất gần nhất tại nhà máy. Bấm &quot;Xem chi tiết&quot; để tra cứu mapping carton và serial sản phẩm.</p>
-            <div id="batches" class="table-wrap"></div>
+            <section class="list-box">
+              <div class="section-title"><h2>Danh sách lô sản xuất gần đây</h2><button id="refresh-recent-batches" type="button">Tải lại</button></div>
+              <div id="batches" class="table-wrap"></div>
+            </section>
           </div>
         </section>
         <section id="replenishments" class="panel workflow-section" hidden>
           <div class="section-title">
             <div>
-              <span class="eyebrow">01 · SẢN XUẤT</span>
               <h2>Sản xuất bù hàng</h2>
             </div>
-            <button type="button" id="btn-refresh-replenishments" class="btn-sm">Làm mới</button>
+            <button type="button" id="btn-refresh-replenishments" class="btn-sm">Tải lại</button>
           </div>
-          <p class="muted">Yêu cầu sản xuất bù do kho tạo trên portal FSCM và đã được duyệt: số thùng cần sản xuất cho từng kho. Sau khi sản xuất, chọn lô tương ứng rồi lập phiếu xuất xưởng như bình thường để hàng về kho.</p>
+
           <div id="replenishments-table" class="table-wrap"></div>
         </section>
         <dialog id="batch-dialog" aria-labelledby="batch-title">
@@ -422,13 +404,12 @@
           </div>
         </dialog>
         <section id="traceability" class="panel workflow-section">
-          <span class="eyebrow">03 · TRUY XUẤT NGUỒN GỐC</span>
           <h2>Tra cứu mã</h2>
           <form id="trace-form" class="scan">
             <label
               >Mã lô / carton / serial sản phẩm<input
                 name="code"
-                placeholder="BID / PID / CID / UID"
+                placeholder="BID / CID"
                 required
                 autocomplete="off" /></label
             ><button>Tra cứu</button>
@@ -436,7 +417,7 @@
           <div id="trace-result" aria-live="polite"></div>
         </section>
         <section id="master-sync" class="panel workflow-section" hidden>
-          <div class="section-title"><h1>Đồng bộ dữ liệu</h1></div>
+
           <div class="master-block">
             <h2>Lịch đồng bộ SKU</h2>
             <form id="sku-sync-form" class="standards-form">
@@ -461,7 +442,7 @@
               <div class="dialog-header">
                 <h2 id="sku-sync-history-title">Lịch sử đồng bộ SKU</h2>
                 <div class="row-actions">
-                  <button type="button" id="refresh-sku-sync-history">Làm mới</button>
+                  <button type="button" id="refresh-sku-sync-history">Tải lại</button>
                   <button type="button" id="close-sku-sync-history">Đóng</button>
                 </div>
               </div>
@@ -477,24 +458,53 @@
         </section>
 
         <section id="master-transport" class="panel workflow-section" hidden>
-          <div id="factory-transport" class="section-title">
-            <h1>Xe và tài xế</h1>
-            <div class="row-actions"><button id="add-factory-vehicle" type="button" class="primary">Thêm xe</button><button id="add-factory-driver" type="button">Thêm tài xế</button></div>
+          <div class="issuance-subtabs" aria-label="Danh mục vận chuyển">
+            <button type="button" id="transport-tab-vehicles" class="subtab-btn active" aria-pressed="true">Xe</button>
+            <button type="button" id="transport-tab-drivers" class="subtab-btn" aria-pressed="false">Tài xế</button>
           </div>
-          <div id="factory-transport-tables" aria-live="polite"></div>
+          <section id="factory-transport" class="list-box">
+            <div class="section-title">
+              <h2 id="factory-transport-list-title">Danh sách xe</h2>
+              <div class="row-actions">
+                <button id="refresh-factory-transport" type="button">Tải lại</button>
+                <button id="add-factory-vehicle" type="button" class="primary">Thêm xe</button>
+                <button id="add-factory-driver" type="button" class="primary" hidden>Thêm tài xế</button>
+              </div>
+            </div>
+            <div id="factory-transport-tables" aria-live="polite"></div>
+          </section>
         </section>
 
         <section id="master-data" class="panel workflow-section" hidden>
-          <div class="section-title"><h1>Cấu hình line và quy chuẩn sản xuất</h1></div>
-          <div class="master-block">
-            <h2>Line sản xuất</h2>
-            <p class="muted">Nhấn &quot;Cấu hình SKU&quot; ở từng line để mở bảng chọn các SKU được phép sản xuất trên line đó. Line chưa cấu hình sẽ hiển thị tất cả SKU.</p>
-            <div id="line-rules-summary" class="table-wrap"></div>
+          <div class="issuance-subtabs" aria-label="Quy chuẩn sản xuất">
+            <button id="standards-tab-lines" type="button" class="subtab-btn active" aria-pressed="true">Line sản xuất</button>
+            <button id="standards-tab-packaging" type="button" class="subtab-btn" aria-pressed="false">Quy chuẩn đóng gói theo SKU</button>
           </div>
-
-          <div class="master-block">
-            <h2>Quy chuẩn đóng gói theo SKU</h2>
-            <p class="muted">Khai báo số sản phẩm của SKU trong một thùng carton. Số thùng của mỗi lô được nhập khi sản xuất.</p>
+          <section id="standards-lines" class="list-box">
+            <div class="section-title"><h2>Danh sách line sản xuất</h2><div class="row-actions">
+              <button id="refresh-lines" type="button">Tải lại</button><button id="add-production-line" type="button" class="primary">Thêm line</button>
+            </div></div>
+            <div id="line-rules-summary"></div>
+          </section>
+          <section id="standards-packaging" class="list-box" hidden>
+            <div class="section-title"><h2>Danh sách quy chuẩn đóng gói</h2><div class="row-actions">
+              <button id="refresh-packaging" type="button">Tải lại</button><button id="add-packaging" type="button" class="primary">Thêm quy chuẩn</button>
+            </div></div>
+            <div id="packaging-notice" role="status"></div>
+            <div id="packaging-specs-table"></div>
+          </section>
+        </section>
+        <dialog id="production-line-dialog" aria-labelledby="line-edit-title">
+          <div class="dialog-header"><h2 id="line-edit-title">Thêm line sản xuất</h2></div>
+          <form id="production-line-form" class="stack-fields">
+            <label>Mã line<input name="code" maxlength="1" pattern="[A-Za-z]" required /></label>
+            <label>Tên line<input name="name" maxlength="80" required /></label>
+            <p id="line-edit-error" class="error" role="alert"></p>
+            <div class="row-actions"><button id="cancel-line-edit" type="button">Hủy</button><button class="primary">Lưu</button></div>
+          </form>
+        </dialog>
+        <dialog id="packaging-edit-dialog" aria-labelledby="packaging-edit-title">
+          <div class="dialog-header"><h2 id="packaging-edit-title">Quy chuẩn đóng gói</h2><button id="close-packaging-edit" type="button">Đóng</button></div>
             <form id="packaging-spec-form" class="standards-form">
               <div class="wide picker-field">
                 <span class="field-label">SKU</span>
@@ -507,42 +517,70 @@
               <label>Sản phẩm / thùng<input id="spec-units" type="number" min="1" max="1000" step="1" value="12" required /></label>
               <button id="save-packaging" class="primary" disabled>Lưu quy chuẩn SKU</button>
             </form>
-            <div id="packaging-notice" role="status"></div>
-            <div id="packaging-specs-table" class="table-wrap"></div>
+            <p id="packaging-edit-error" class="error" role="alert"></p>
+        </dialog>
+        <dialog id="factory-password-dialog" aria-labelledby="factory-password-title">
+          <div class="dialog-header">
+            <h2 id="factory-password-title">Đổi mật khẩu</h2>
+            <button id="close-factory-password" type="button">Đóng</button>
           </div>
-        </section>
+          <form id="factory-password-form" class="stack-fields">
+            <div id="factory-current-password-field" class="factory-password-field">
+              <label>Mật khẩu hiện tại<input id="factory-current-password" name="currentPassword" type="password" autocomplete="current-password" required /></label>
+              <button id="toggle-factory-current-password" class="factory-password-toggle" type="button" aria-label="Hiện mật khẩu" aria-controls="factory-current-password"></button>
+            </div>
+            <div id="factory-new-password-fields" class="stack-fields" hidden>
+              <div class="factory-password-field">
+                <label>Mật khẩu mới<input id="factory-new-password" name="newPassword" type="password" autocomplete="new-password" /></label>
+                <button id="toggle-factory-new-password" class="factory-password-toggle" type="button" aria-label="Hiện mật khẩu" aria-controls="factory-new-password"></button>
+              </div>
+              <div class="factory-password-field">
+                <label>Xác nhận mật khẩu<input id="factory-confirm-password" name="confirmPassword" type="password" autocomplete="new-password" /></label>
+                <button id="toggle-factory-confirm-password" class="factory-password-toggle" type="button" aria-label="Hiện mật khẩu" aria-controls="factory-confirm-password"></button>
+              </div>
+              <div class="factory-password-checklist">
+                <strong>Yêu cầu mật khẩu</strong>
+                <ul id="factory-password-rules"></ul>
+              </div>
+            </div>
+            <p id="factory-password-error" class="error" role="alert" hidden></p>
+            <div class="row-actions">
+              <button id="back-factory-password" type="button" hidden>Quay lại</button>
+              <button id="submit-factory-password" class="primary">Tiếp tục</button>
+            </div>
+          </form>
+        </dialog>
         <dialog id="transport-dialog" class="transport-dialog" aria-labelledby="transport-title">
           <h2 id="transport-title">Danh mục vận chuyển</h2>
           <form id="transport-form">
             <div id="transport-fields" class="transport-fields"></div>
             <p id="transport-form-notice" class="error" role="status" aria-live="polite"></p>
-            <p class="muted">Ngừng sử dụng để ẩn khỏi phiếu xuất mới. Phiếu đã phát hành giữ nguyên thông tin lịch sử.</p>
             <div class="row-actions"><button id="transport-cancel" type="button">Hủy</button><button id="transport-save" class="primary">Lưu danh mục</button></div>
           </form>
         </dialog>
-        <section id="reports" class="panel" hidden aria-labelledby="report-title">
-          <h1 id="report-title">Báo cáo nhà máy</h1>
+        <section id="reports" class="panel" hidden aria-label="Báo cáo nhà máy">
           <div class="issuance-subtabs" aria-label="Loại báo cáo">
             <button type="button" id="report-tab-dispatches" class="subtab-btn active" aria-pressed="true">Xuất đến kho</button>
             <button type="button" id="report-tab-production" class="subtab-btn" aria-pressed="false">Sản xuất</button>
           </div>
-          <form id="report-filters" class="report-filters">
+          <div class="filter-box"><h2>Bộ lọc nâng cao</h2><form id="report-filters" class="report-filters filter-grid">
             <label>Từ ngày<input id="report-from" type="date" required /></label>
             <label>Đến ngày<input id="report-to" type="date" required /></label>
             <label id="report-warehouse-field">Kho nhận<select id="report-warehouse"><option value="">Tất cả kho</option></select></label>
             <label id="report-line-field" hidden>Dây chuyền<select id="report-line">
-              <option value="">Tất cả line</option><option>A</option><option>B</option><option>C</option><option>D</option>
+              <option value="">Tất cả line</option>
             </select></label>
             <div class="report-actions">
               <button class="primary" type="submit">Xem báo cáo</button>
               <button id="report-export" type="button" disabled>Xuất Excel</button>
             </div>
-          </form>
+            <button id="clear-report-filters" type="button">Xóa lọc</button>
+          </form></div>
           <p id="report-status" role="status" aria-live="polite"></p>
           <div id="report-totals" class="report-totals"></div>
           <section id="report-trend" class="report-block" aria-labelledby="report-trend-title" hidden>
             <div class="report-chart-head">
-              <div><h2 id="report-trend-title">Xu hướng sản xuất theo SKU</h2><p class="muted">Số thành phẩm theo ngày. Ngày không có sản lượng được hiển thị bằng 0.</p></div>
+              <h2 id="report-trend-title">Xu hướng sản xuất theo SKU</h2>
               <label>Sản phẩm<select id="report-chart-sku"></select></label>
             </div>
             <p id="report-chart-scale-note" class="muted"></p>
