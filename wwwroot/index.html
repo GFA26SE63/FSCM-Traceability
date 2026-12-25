@@ -4,31 +4,32 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
-    <link rel="stylesheet" href="/app.css?v=portal-layout-2" />
-    <link rel="stylesheet" href="/schedules.css?v=2" />
-    <link rel="stylesheet" href="/portal.css?v=4" />
+    <link rel="icon" href="/fscm-logo.png" />
+    <link rel="stylesheet" href="/app.css?v=factory-5" />
+    <link rel="stylesheet" href="/schedules.css?v=factory-5" />
+    <link rel="stylesheet" href="/portal.css?v=factory-5" />
     <script src="/report-workbook.js" defer></script>
-    <script src="/reports.js?v=portal-layout-1" defer></script>
+    <script src="/reports.js?v=factory-5" defer></script>
     <script src="/transport.js?v=portal-layout-1" defer></script>
     <script src="/schedules.js?v=2" defer></script>
     <script src="/production.js?v=2" defer></script>
-    <script src="/app.js?v=portal-layout-4" defer></script>
+    <script src="/app.js?v=factory-5" defer></script>
   </head>
   <body>
+    <a class="skip-link" href="#main">Đến nội dung chính</a>
     <header class="portal-topbar">
-      <a class="brand login-brand" href="/" aria-label="Trang chủ FSCM Traceability">
-        <img class="brand-logo" src="/fscm-logo.png" alt="FSCM" />
-        <strong>FSCM Traceability</strong>
-      </a>
-      <button type="button" id="toggle-factory-menu" aria-expanded="false" aria-controls="main-nav">Danh mục</button>
+      <button type="button" id="toggle-factory-menu" aria-expanded="false" aria-controls="main-nav" aria-label="Danh mục nhà máy">
+        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+      </button>
       <nav class="breadcrumbs" aria-label="Điều hướng phân cấp" id="factory-breadcrumbs">
-        <a href="/">FSCM Traceability</a><span aria-hidden="true">/</span>
+        <a href="/">FSCM Traceability</a><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
         <span id="breadcrumb-current" aria-current="page"></span>
       </nav>
     </header>
     <aside id="main-nav" class="sidebar" aria-label="Danh mục chức năng" hidden>
       <a class="brand" href="/" aria-label="Về trang chủ Traceability">
-        <img class="brand-logo" src="/fscm-logo.png" alt="" /><strong>FSCM Traceability</strong>
+        <img class="brand-logo" src="/fscm-logo.png" alt="FSCM" />
+        <div><strong>FSCM</strong><small>Điều hành nhà máy</small></div>
       </a>
       <nav class="sidebar-menu">
         <details id="nav-production-group" class="nav-group">
@@ -53,7 +54,7 @@
       </nav>
       <div id="session" class="factory-session"></div>
     </aside>
-    <main>
+    <main id="main" tabindex="-1">
       <div id="notice" role="status" aria-live="polite"></div>
       <section id="session-loading" class="panel login session-loading" aria-live="polite">
         <img class="login-logo" src="/fscm-logo.png" alt="FSCM" />
@@ -61,7 +62,7 @@
       </section>
       <section id="login" class="panel login" hidden>
         <img class="login-logo" src="/fscm-logo.png" alt="FSCM" />
-        <span class="eyebrow">CỔNG VẬN HÀNH NHÀ MÁY</span>
+        <span class="eyebrow">FSCM · Nhà máy</span>
         <h1>Đăng nhập</h1>
         <p>
           Dùng tài khoản Admin FSCM để quản lý sản xuất và xuất hàng.
@@ -266,8 +267,8 @@
                 </div>
               </div>
               <div class="filter-box"><h2>Bộ lọc nâng cao</h2><div class="dispatch-filters-bar filter-grid">
-                <input class="filter-search" id="ready-search" placeholder="Tìm theo lô, SKU hoặc sản phẩm…" autocomplete="off" />
-                <select id="ready-sku-filter"><option value="">Tất cả SKU</option></select>
+                <input class="filter-search" id="ready-search" aria-label="Tìm theo lô, SKU hoặc sản phẩm" placeholder="Tìm theo lô, SKU hoặc sản phẩm…" autocomplete="off" />
+                <select id="ready-sku-filter" aria-label="Lọc theo SKU"><option value="">Tất cả SKU</option></select>
                 <select id="ready-sort" aria-label="Sắp xếp lô hàng theo ngày sản xuất">
                   <option value="newest">Mới nhất</option>
                   <option value="oldest">Cũ nhất</option>
@@ -407,12 +408,15 @@
           <h2>Tra cứu mã</h2>
           <form id="trace-form" class="scan">
             <label
-              >Mã lô / carton / serial sản phẩm<input
+              >Mã lô, pallet, thùng hoặc số sê-ri sản phẩm<input
                 name="code"
-                placeholder="BID / CID"
+                placeholder="BID / PID / CID / UID"
                 required
                 autocomplete="off" /></label
-            ><button>Tra cứu</button>
+            ><button class="primary">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+              Tra cứu
+            </button>
           </form>
           <div id="trace-result" aria-live="polite"></div>
         </section>

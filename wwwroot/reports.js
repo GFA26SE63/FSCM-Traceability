@@ -5,7 +5,7 @@ let reportWarehouseCatalog;
 let reportExport;
 const reportNumber = new Intl.NumberFormat('vi-VN');
 const reportVietnamDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' });
-const reportColors = ['#087d69', '#2b5ba1', '#a34724', '#774794', '#86630b'];
+const reportColors = ['#235bd8', '#087b5c', '#b65108', '#7743af', '#aa365c'];
 const dayMilliseconds = 86_400_000;
 const reportPageSize = 10;
 
@@ -292,7 +292,7 @@ function drawProductionTrend() {
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   context.scale(dpr, dpr);
-  context.font = '12px Arial';
+  context.font = '12px "Segoe UI", system-ui, sans-serif';
   const step = Math.ceil(highest / 4);
   const magnitude = 10 ** Math.floor(Math.log10(highest));
   const max = logarithmic ? Math.ceil(highest * 1.1 / magnitude) * magnitude : step * 4;
@@ -312,10 +312,10 @@ function drawProductionTrend() {
     ticks.push(max);
   }
 
-  context.fillStyle = '#4c6470';
+  context.fillStyle = '#586983';
   context.textAlign = 'right';
   for (const value of ticks) {
-    context.strokeStyle = '#dde7e9';
+    context.strokeStyle = '#dfe6f0';
     context.beginPath();
     context.moveTo(left, y(value));
     context.lineTo(right, y(value));

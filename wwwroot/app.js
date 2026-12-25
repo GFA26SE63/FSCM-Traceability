@@ -30,6 +30,7 @@ const dispatchStatusMap = {
 function el(tag, text, className) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (className) e.className = className; return e; }
 function notice(text, error = false) { for (const id of ['notice', 'batch-notice']) { const n = $(id); if (n) { n.textContent = text; n.className = error ? 'error' : ''; } } }
 function showPage() {
+  document.title = pageTitles[page] + ' · FSCM Traceability';
   for (const id of Object.keys(pageTitles)) {
     $(id).hidden = id !== page;
     $('nav-' + id).setAttribute('aria-current', id === page ? 'page' : 'false');
@@ -68,9 +69,34 @@ for (const item of document.querySelectorAll?.('.sidebar-menu [data-icon]') ?? [
   item.replaceChildren(factoryIcon(item.dataset.icon), label);
   if (item.tagName === 'SUMMARY') item.append(factoryIcon('chevron-down', 'nav-icon nav-caret'));
 }
-if ($('toggle-factory-menu')) $('toggle-factory-menu').onclick = event => {
-  event.currentTarget.setAttribute('aria-expanded', document.body.classList.toggle('factory-menu-open'));
-};
+const menuToggle = $('toggle-factory-menu');
+function setMenuOpen(open) {
+  menuToggle.setAttribute('aria-expanded', String(open));
+  if (open) {
+    document.body.classList.add('factory-menu-open');
+    const current = $('nav-' + page);
+    const group = current.closest('details');
+    if (group) group.open = true;
+    current.focus();
+  } else {
+    document.body.classList.remove('factory-menu-open');
+  }
+}
+menuToggle.onclick = () => setMenuOpen(menuToggle.getAttribute('aria-expanded') !== 'true');
+function dismissMenu(event) {
+  if (menuToggle.getAttribute('aria-expanded') === 'true' &&
+      !menuToggle.contains(event.target) && !$('main-nav').contains(event.target)) setMenuOpen(false);
+}
+document.body.addEventListener('focusin', dismissMenu);
+document.body.addEventListener('pointerdown', dismissMenu);
+document.body.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && menuToggle.getAttribute('aria-expanded') === 'true') {
+    setMenuOpen(false);
+    menuToggle.focus();
+  }
+});
+
+window.matchMedia?.('(max-width: 960px)').addEventListener('change', () => setMenuOpen(false));
 document.addEventListener?.('pointerdown', event => {
   const profile = $('factory-profile');
   if (profile?.open && !profile.contains(event.target)) profile.open = false;
@@ -198,6 +224,7 @@ function openFactoryPassword(trigger) {
 async function api(path, method = 'GET', body, key) {
   const response = await fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'Traceability', ...(key ? { 'Idempotency-Key': key } : {}) }, body: body == null ? undefined : JSON.stringify(body) });
   if (response.status === 401) {
+    setMenuOpen(false);
     document.body.classList.remove('signed-in');
     if ($('session-loading')) $('session-loading').hidden = true;
     if ($('schedule-production-dialog').open) $('schedule-production-dialog').close();
@@ -219,9 +246,31 @@ async function api(path, method = 'GET', body, key) {
 }
 async function run(action) { if (busy) return; busy = true; document.body.classList.add('busy'); notice('Đang xử lý…'); try { await action(); if ($('notice') && $('notice').textContent === 'Đang xử lý…') notice(''); } catch (e) { notice(e.message, true); } finally { busy = false; document.body.classList.remove('busy'); } }
 function table(headers, rows) {
-  const wrap = el('div', null, 'table-wrap'), t = el('table'), head = el('tr'); headers.forEach(h => head.append(el('th', h))); const thead = el('thead'); thead.append(head); t.append(thead);
-  const body = el('tbody'); rows.forEach(cells => { const tr = el('tr'); cells.forEach(value => { const td = el('td'); td.append(value instanceof Node ? value : el('span', value ?? '—')); tr.append(td); }); body.append(tr); });
-  t.append(body); wrap.append(t); if (!rows.length) wrap.append(el('div', 'Chưa có dữ liệu.', 'empty')); return wrap;
+  const wrap = el('div', null, 'table-wrap');
+  const t = el('table');
+  const thead = el('thead');
+  const head = el('tr');
+  for (const label of headers) {
+    const th = el('th', label);
+    th.scope = 'col';
+    head.append(th);
+  }
+  thead.append(head);
+  const body = el('tbody');
+  for (const cells of rows) {
+    const tr = el('tr');
+    cells.forEach((value, index) => {
+      const td = el('td');
+      td.setAttribute('data-column', headers[index]);
+      td.append(value instanceof Node ? value : el('span', value ?? '—'));
+      tr.append(td);
+    });
+    body.append(tr);
+  }
+  t.append(thead, body);
+  wrap.append(t);
+  if (!rows.length) wrap.append(el('div', 'Chưa có dữ liệu.', 'empty'));
+  return wrap;
 }
 /**
  * Confirm popup (#confirm-dialog), same layout as the FSCM portal ConfirmDialog. Resolves true only on the
@@ -1497,10 +1546,19 @@ if ($('trace-form')) {
 }
 
 function renderTraceResult(section, t) {
-  const info = el('div', null, 'detail-grid'); info.append(detail('Batch', t.batch.code), detail('SKU / line', t.sku + ' · ' + t.batch.productionLine), detail('NSX / HSD', date(t.batch.productionDate) + ' / ' + date(t.batch.expirationDate)), detail('Carton', t.carton?.code || '—'), detail('Serial', t.unit?.code || '—')); section.replaceChildren(info, button('Mở chi tiết lô và mapping', () => openBatch(t.batch.id)));
-  section.append(el('p', t.pallet ? 'Trạng thái nhà máy: ' + status[t.pallet.status] + '. Vị trí tồn hiện tại và lịch sử chứng từ xem tại FSCM.' : t.cartonCodes.length + ' carton thuộc phạm vi truy xuất.'));
-  section.append(table(['Carton trong phạm vi truy xuất'], t.cartonCodes.map(c => [code(c)])));
-  if (t.units.length) section.append(table(['STT', 'Serial sản phẩm trong carton'], t.units.map(u => [u.sequence, code(u.code)])));
+  const info = el('div', null, 'detail-grid');
+  info.append(
+    detail('Mã lô', t.batch.code),
+    detail('SKU · Dây chuyền', t.sku + ' · ' + t.batch.productionLine),
+    detail('Ngày sản xuất', date(t.batch.productionDate)),
+    detail('Hạn sử dụng', date(t.batch.expirationDate)),
+  );
+  if (t.carton) info.append(detail('Mã thùng', t.carton.code));
+  if (t.unit) info.append(detail('Số sê-ri sản phẩm', t.unit.code));
+  section.replaceChildren(info, button('Mở chi tiết lô và mapping', () => openBatch(t.batch.id)));
+  if (t.pallet) section.append(el('p', 'Trạng thái nhà máy · ' + (status[t.pallet.status] || t.pallet.status) + '. Xem vị trí tồn kho và lịch sử chứng từ tại FSCM.'));
+  section.append(table(['Mã thùng trong phạm vi truy xuất (' + t.cartonCodes.length + ')'], t.cartonCodes.map(c => [code(c)])));
+  if (t.units.length) section.append(table(['STT', 'Số sê-ri sản phẩm trong thùng'], t.units.map(u => [u.sequence, code(u.code)])));
 }
 
 (async () => {

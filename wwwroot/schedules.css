@@ -1,23 +1,20 @@
 #production-schedules {
-  --ink: #163041; --sub: #506678;
-  --line: #dae4e8;
-  --paper: #ffffff; --wash: #f4f7f8;
-  --green: #006d5b; --sea: #e5f5f0;
-  --deep: #075e52; --inverse: #fff;
+  --sub: var(--muted); --paper: var(--surface); --wash: var(--canvas);
+  --sea: var(--primary-soft); --deep: var(--primary-hover); --inverse: #fff;
   --warn: #894707; --mid: #c0720c; --cream: #fff6e5; --rule: #f1d9ae;
-  --blue: #1c609e;
+  --blue: var(--primary);
   --pad: 16px; --rh: 8px;
   container: pxfactory / inline-size;
-  padding: 0; width: 100%; font: 14px/1.4 Arial,"Segoe UI",sans-serif; color: var(--ink); background: var(--paper); font-variant-numeric: tabular-nums; isolation: isolate;
+  padding: 0; width: 100%; font: 14px/1.4 "Segoe UI",system-ui,sans-serif; color: var(--ink); background: var(--paper); font-variant-numeric: tabular-nums; isolation: isolate;
 }
 #production-schedules *, #production-schedules *::before, #production-schedules *::after { box-sizing: border-box }
 #production-schedules button, #production-schedules input { font: inherit; font-variant-numeric: tabular-nums; color: inherit; margin: 0 }
-#production-schedules button { background: none; padding: 0; border: 0; border-radius: 5px; text-align: inherit; min-width: 0; box-shadow: none; letter-spacing: normal; text-transform: none; white-space: normal }
+#production-schedules button { min-height: 0; background: none; padding: 0; border: 0; border-radius: 5px; text-align: inherit; min-width: 0; box-shadow: none; letter-spacing: normal; text-transform: none; white-space: normal }
 #production-schedules button:disabled { opacity: .38; cursor: default }
-#production-schedules button:focus-visible, #production-schedules input:focus-visible { outline: 2px solid var(--green); outline-offset: -2px }
+#production-schedules button:focus-visible, #production-schedules input:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px }
 #production-schedules .px-head { gap: 12px; justify-content: space-between; padding: 14px var(--pad) 13px; border-bottom: 1px solid var(--line) }
 #production-schedules .px-title { flex-wrap: wrap; gap: 5px 12px }
-#production-schedules h1 { font: 700 21px/1.25 Arial,"Segoe UI",sans-serif; color: var(--ink); margin: 0; letter-spacing: -.45px }
+#production-schedules h1 { font: 700 21px/1.25 "Segoe UI",system-ui,sans-serif; color: var(--ink); margin: 0; letter-spacing: -.45px }
 #production-schedules .px-lock { gap: 5px; color: var(--sub); font-size: 12px; line-height: 20px }
 #production-schedules .px-meta { margin-top: 3px; color: var(--sub); font-size: 13px }
 #production-schedules .px-tools { padding: 15px var(--pad); justify-content: space-between; gap: 10px; flex-wrap: wrap }
@@ -25,10 +22,10 @@
 #production-schedules .px-arrow { height: 34px; width: 34px; display: grid; place-items: center; border: 1px solid var(--line); background: var(--paper); color: var(--ink) }
 #production-schedules .px-arrow:not(:disabled):hover, #production-schedules .px-pick:hover { background: var(--wash) }
 #production-schedules .px-pick { position: relative; gap: 8px; padding: 6px; border-radius: 6px; font-size: 16px; font-weight: 700; justify-content: center }
-#production-schedules .px-pick:focus-within { outline: 2px solid var(--green) }
+#production-schedules .px-pick:focus-within { outline: 2px solid var(--primary) }
 #production-schedules .px-modes { gap: 2px; border-radius: 8px; background: var(--wash); padding: 3px }
 #production-schedules .px-modes button { font-weight: 600; font-size: 13px; padding: 7px 17px; text-align: center; color: var(--sub) }
-#production-schedules .px-modes button:hover { color: var(--green) }
+#production-schedules .px-modes button:hover { color: var(--primary) }
 #production-schedules .px-modes button[aria-pressed=true] { background: var(--deep); color: var(--inverse) }
 #production-schedules .px-overview { display: grid; grid-template-columns: repeat(3,1fr) minmax(224px,1.35fr); border-radius: 9px; border: 1px solid var(--line); margin: 0 var(--pad); align-items: stretch }
 #production-schedules .px-stat { min-width: 0; overflow-wrap: anywhere; padding: 12px 16px }
@@ -36,7 +33,7 @@
 #production-schedules .px-stat span { display: block; color: var(--sub); font-size: 13px }
 #production-schedules .px-stat b { font-size: 24px; line-height: 1.3; letter-spacing: -.4px; display: inline-block; margin-top: 1px }
 #production-schedules .px-stat small { margin-left: 5px; font-size: 13px; color: var(--sub) }
-#production-schedules .px-stat.px-left b { color: var(--green) }
+#production-schedules .px-stat.px-left b { color: var(--primary) }
 #production-schedules span.px-extra { display: block; color: var(--blue); font-size: 12px; margin-top: 2px; text-wrap: balance }
 #production-schedules button.px-warning { display: grid; grid-template-columns: 1fr; gap: 4px 8px; align-content: center; align-items: center; background: var(--cream); color: var(--warn); padding: 13px 15px; border-radius: 0 8px 8px 0; margin: -1px; border: 1px solid var(--rule); text-align: left }
 #production-schedules .px-warning:hover, #production-schedules .px-warning[aria-pressed=true] { border-color: var(--mid) }
@@ -50,7 +47,7 @@
 #production-schedules button.px-clear { display: inline-flex; align-items: center; gap: 5px; color: var(--warn); background: var(--cream); padding: 5px 9px; font-size: 13px }
 #production-schedules #schedule-rows { margin: 0 var(--pad) }
 #production-schedules table { font: inherit; font-variant-numeric: tabular-nums; width: 100%; table-layout: fixed; border-collapse: collapse; text-indent: 0; margin: 0 }
-#production-schedules :is(th,td) { color: inherit; vertical-align: middle; padding: var(--rh) 10px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: right; overflow-wrap: anywhere; font: inherit }
+#production-schedules :is(th,td) { color: inherit; white-space: normal; vertical-align: middle; padding: var(--rh) 10px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: right; overflow-wrap: anywhere; font: inherit }
 #production-schedules thead th { background: var(--wash); color: var(--sub); font-size: 12px; font-weight: 600; padding: 10px }
 #production-schedules th:first-child, #production-schedules td:first-child { text-align: left }
 #production-schedules .px-sku td:first-child { padding: 0 }
@@ -65,28 +62,28 @@
 #production-schedules .px-day .px-state { width: 17%; text-align: left; padding-left: 18px }
 #production-schedules .px-day .px-action { width: 162px; text-align: center; cursor: default }
 #production-schedules .px-action .px-alert { display: block; font-size: 12px; margin-top: 4px }
-#production-schedules .px-produce { width: 100%; min-height: 36px; padding: 6px; border: 1px solid var(--green); font-size: 13px; font-weight: 600; background: var(--green); color: var(--inverse); text-align: center }
-#production-schedules .px-supplement { background: var(--paper); color: var(--green) }
+#production-schedules .px-produce { width: 100%; min-height: 36px; padding: 6px; border: 1px solid var(--primary); font-size: 13px; font-weight: 600; background: var(--primary); color: var(--inverse); text-align: center }
+#production-schedules .px-supplement { background: var(--paper); color: var(--primary) }
 #production-schedules .px-produce:enabled:hover { background: var(--deep); color: var(--inverse) }
 #production-schedules .px-produce:focus-visible { outline-offset: 2px }
 #production-schedules .px-produce:disabled { background: var(--wash); color: var(--sub); border-color: var(--line); opacity: 1; cursor: not-allowed }
 #production-schedules .px-day td.px-total { font-weight: 600 }
-#production-schedules td.px-rest { font-weight: 700; color: var(--green) }
+#production-schedules td.px-rest { font-weight: 700; color: var(--primary) }
 #production-schedules .px-state span { display: inline-flex; align-items: center; gap: 6px; line-height: 1.4; font-size: 13px }
 #production-schedules .px-state .px-wait { color: var(--sub) }
-#production-schedules .px-state .px-ok { color: var(--green) }
+#production-schedules .px-state .px-ok { color: var(--primary) }
 #production-schedules .px-state .px-going { color: var(--blue) }
 #production-schedules .px-alert { color: var(--warn) }
 #production-schedules .px-matrix thead th:first-child { width: 36% }
 #production-schedules .px-matrix :is(th,td):not(:first-child) { padding: 0 2px; text-align: center }
 #production-schedules .px-matrix .px-grand { width: 10%; background: var(--wash) }
-#production-schedules .px-matrix .px-grand strong { color: var(--green) }
+#production-schedules .px-matrix .px-grand strong { color: var(--primary) }
 #production-schedules .px-matrix .px-grand span { font-size: 12px; color: var(--sub) }
 #production-schedules .px-matrix .px-daylink, #production-schedules .px-matrix .px-cell { display: flex; width: 100%; flex-direction: column; align-items: center; justify-content: center }
 #production-schedules .px-matrix .px-daylink { padding: 7px 0; gap: 2px; min-height: 42px; font-size: 12px }
-#production-schedules .px-matrix .px-daylink b { display: flex; align-items: center; gap: 4px; color: var(--green); font-size: 13px }
-#production-schedules .px-matrix .px-daylink:hover, #production-schedules .px-matrix .px-cell:hover { background: var(--sea); color: var(--green) }
-#production-schedules .px-matrix .px-cell { padding: 8px 0; min-height: 40px; font-size: 14px; color: var(--green); font-weight: 600 }
+#production-schedules .px-matrix .px-daylink b { display: flex; align-items: center; gap: 4px; color: var(--primary); font-size: 13px }
+#production-schedules .px-matrix .px-daylink:hover, #production-schedules .px-matrix .px-cell:hover { background: var(--sea); color: var(--primary) }
+#production-schedules .px-matrix .px-cell { padding: 8px 0; min-height: 40px; font-size: 14px; color: var(--primary); font-weight: 600 }
 #production-schedules .px-matrix .px-cell:hover { text-decoration: underline }
 #production-schedules .px-matrix .px-zero { color: var(--sub); opacity: .66 }
 #production-schedules .px-matrix .px-totals td { font-weight: 700; padding-top: 8px; padding-bottom: 8px; background: var(--wash); border-bottom: 1px solid var(--line) }
@@ -97,18 +94,18 @@
 #production-schedules .px-window { padding: 13px 20px 14px }
 #production-schedules .px-dh, #production-schedules .px-summary-line, #production-schedules .px-searchbox, #production-schedules .px-navigation, #production-schedules #px-pages { display: flex; align-items: center; gap: 8px }
 #production-schedules .px-dh, #production-schedules .px-navigation { justify-content: space-between }
-#production-schedules .px-dh h2 { font: 700 19px/1.25 Arial,"Segoe UI",sans-serif; margin: 0; letter-spacing: -.25px; color: var(--ink) }
+#production-schedules .px-dh h2 { font: 700 19px/1.25 "Segoe UI",system-ui,sans-serif; margin: 0; letter-spacing: -.25px; color: var(--ink) }
 #production-schedules .px-icon { width: 34px; height: 34px; flex: none; display: grid; place-items: center; color: var(--sub); border-radius: 7px }
 #production-schedules .px-icon:hover { background: var(--wash); color: var(--ink) }
 #production-schedules #px-desc { margin: 10px 0 15px }
 #production-schedules .px-summary-line { flex-wrap: wrap; gap: 6px 10px }
-#production-schedules #px-item { background: var(--sea); color: var(--green); padding: 3px 7px; font-size: 13px; border-radius: 5px }
+#production-schedules #px-item { background: var(--sea); color: var(--primary); padding: 3px 7px; font-size: 13px; border-radius: 5px }
 #production-schedules #px-when, #production-schedules #px-product { color: var(--sub); font-size: 13px }
 #production-schedules #px-product { margin-top: 6px; color: var(--ink) }
-#production-schedules #px-allocation { margin-left: auto; white-space: nowrap; font-size: 15px; color: var(--green) }
+#production-schedules #px-allocation { margin-left: auto; white-space: nowrap; font-size: 15px; color: var(--primary) }
 #production-schedules #px-hint { margin-top: 9px; padding: 8px 10px; color: var(--warn); background: var(--cream); font-size: 13px; border-radius: 5px }
 #production-schedules .px-searchbox { border: 1px solid var(--line); border-radius: 7px; padding: 0 4px 0 12px; margin-bottom: 14px; color: var(--sub); gap: 9px }
-#production-schedules .px-searchbox:focus-within { border-color: var(--green); box-shadow: 0 0 0 2px var(--sea) }
+#production-schedules .px-searchbox:focus-within { border-color: var(--primary); box-shadow: 0 0 0 2px var(--sea) }
 #production-schedules .px-searchbox input { border: 0; background: transparent; padding: 9px 0; flex: 1; min-width: 0; min-height: 40px; color: var(--ink); font-size: 14px; box-shadow: none; appearance: none }
 #production-schedules .px-searchbox input:focus-visible { outline: 0 }
 #production-schedules .px-searchbox input::placeholder { color: var(--sub); opacity: 1 }
@@ -118,22 +115,22 @@
 #production-schedules .px-ware th:first-child { border-radius: 6px 0 0 0 }
 #production-schedules .px-ware th:last-child { width: 25%; border-radius: 0 6px 0 0 }
 #production-schedules .px-ware button { display: inline-flex; align-items: center; gap: 4px; min-height: 37px }
-#production-schedules .px-ware button:hover, #production-schedules .px-ware th:not([aria-sort=none]) button { color: var(--green) }
+#production-schedules .px-ware button:hover, #production-schedules .px-ware th:not([aria-sort=none]) button { color: var(--primary) }
 #production-schedules .px-ware button span { font-size: 14px }
 #production-schedules .px-ware tr[data-wh]:hover { background: var(--wash) }
 #production-schedules .px-ware td:first-child { font-weight: 600; font-size: 14px }
 #production-schedules .px-ware td:first-child span { display: block; font-size: 12px; color: var(--sub); font-weight: 400; margin-top: 2px }
-#production-schedules .px-ware td:last-child { font-weight: 700; color: var(--green); font-size: 16px }
+#production-schedules .px-ware td:last-child { font-weight: 700; color: var(--primary); font-size: 16px }
 #production-schedules .px-navigation { margin-top: 12px; font-size: 13px; min-height: 33px; color: var(--sub); flex-wrap: wrap }
 #production-schedules #px-pages { gap: 10px }
 #production-schedules #px-pos { color: var(--ink) }
 #production-schedules #px-none { text-align: center; padding: 26px 0 14px; color: var(--sub) }
-#production-schedules #px-reset-search { display: block; margin: 4px auto 0; padding: 6px; font-weight: 600; color: var(--green) }
+#production-schedules #px-reset-search { display: block; margin: 4px auto 0; padding: 6px; font-weight: 600; color: var(--primary) }
 #production-schedules #px-deeper:empty { display: none }
 #production-schedules #px-deeper { margin-top: 12px; padding-top: 9px; text-align: right; border-top: 1px solid var(--line) }
-#production-schedules #px-deeper button { display: inline-flex; align-items: center; gap: 5px; color: var(--green); font-size: 13px; font-weight: 600; padding: 6px }
+#production-schedules #px-deeper button { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); font-size: 13px; font-weight: 600; padding: 6px }
 #production-schedules #px-deeper button:hover { background: var(--sea) }
-#production-schedules .px-prod .px-code { color: var(--green) }
+#production-schedules .px-prod .px-code { color: var(--primary) }
 #production-schedules .px-openwh { color: var(--sub); font-size: 12px; font-weight: 400; display: inline-flex; align-items: center; gap: 4px; margin-left: 4px }
 #production-schedules .px-line:hover .px-code { text-decoration: underline }
 #production-schedules .px-line .px-code { flex-wrap: wrap }
@@ -250,7 +247,7 @@
 #production-schedules .px-period, #production-schedules .px-modes, #production-schedules .px-caption,
 #production-schedules .px-line, #production-schedules .px-pick, #production-schedules .px-legend,
 #production-schedules .px-label { display: flex; align-items: center }
-#production-schedules #schedule-current, #production-schedules #schedule-refresh { font-size: 13px; padding: 8px; color: var(--green); font-weight: 600 }
+#production-schedules #schedule-current, #production-schedules #schedule-refresh { font-size: 13px; padding: 8px; color: var(--primary); font-weight: 600 }
 #production-schedules :is(#schedule-current,#schedule-refresh):hover { background: var(--sea) }
 #production-schedules .px-pick { position: relative; flex-direction: row; gap: 6px }
 #production-schedules .px-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; height: 100%; width: 100% }
@@ -263,7 +260,7 @@
 #production-schedules #schedule-rows { margin-bottom: 16px }
 #production-schedules th { text-transform: none }
 #production-schedules .px-openwh { border-left: 1px solid var(--line); padding-left: 8px }
-#production-schedules .px-openwh::after { content: '›'; color: var(--green); font-weight: 700 }
+#production-schedules .px-openwh::after { content: '›'; color: var(--primary); font-weight: 700 }
 #production-schedules .px-sku { cursor: pointer }
 #production-schedules .px-sku:has(button:focus-visible) { background: var(--sea) }
 #production-schedules .px-issue { color: var(--warn); font-size: 13px }
