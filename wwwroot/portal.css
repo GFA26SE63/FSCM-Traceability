@@ -160,7 +160,9 @@ body:not(.signed-in) .portal-topbar, #toggle-factory-menu { display: none; }
 .factory-profile-trigger:hover, .factory-session details[open] summary { background: var(--canvas); }
 .factory-profile-avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; color: #fff; background: var(--ink); font-weight: 700; }
 .factory-profile-identity { display: grid; min-width: 0; }
-.factory-profile-trigger .factory-profile-identity > * { overflow-wrap: anywhere; }
+.factory-profile-trigger .factory-profile-identity { flex: 1; }
+.factory-profile-trigger .factory-profile-identity > *,
+.factory-profile-head .factory-profile-identity strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .factory-profile-trigger .factory-profile-identity strong { font-size: 13px; line-height: 1.3; }
 .factory-profile-trigger .factory-profile-identity small { color: var(--muted); }
 .factory-profile-trigger .nav-icon { margin-left: auto; width: 14px; }

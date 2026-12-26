@@ -107,7 +107,9 @@ function renderFactoryProfile(user) {
   const avatar = () => el('span', name.trim().split(/\s+/).slice(-2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase('vi'), 'factory-profile-avatar');
   const identity = () => {
     const text = el('span', null, 'factory-profile-identity');
-    text.append(el('strong', name), el('small', role));
+    const fullName = el('strong', name);
+    fullName.title = name;
+    text.append(fullName, el('small', role));
     return text;
   };
   const profile = el('details'); profile.id = 'factory-profile';
@@ -1535,6 +1537,7 @@ if ($('trace-form')) {
     section.replaceChildren(el('p', 'Đang tra cứu…'));
     try {
       if (!value) throw new Error('Vui lòng nhập mã cần tra cứu.');
+      if (/^(?:PID|UID)(?:[-\s]|$)/i.test(value)) throw new Error('Vui lòng nhập mã lô (BID) hoặc mã thùng (CID).');
       const result = await api('/api/trace?code=' + encodeURIComponent(value));
       if (request === traceRequest) renderTraceResult(section, result);
     } catch (error) {
