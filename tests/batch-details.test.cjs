@@ -1005,6 +1005,18 @@ test('trace clears previous results immediately, including after a 404 or a late
   assert.equal(result.textContent, '');
 });
 
+test('trace accepts carton and batch codes and does not submit pallet or unit codes', async () => {
+  const app = await setup('', '/traceability');
+  const { nodes, context } = app;
+  const lookups = [];
+  context.FormData = class { constructor(target) { this.get = () => target; } };
+  context.trace = async url => { lookups.push(url); return { batch, sku: 'SKU001', cartonCodes: [] }; };
+  app.run('api = trace');
+  for (const target of ['PID-01', 'uid-01', 'BID-01', 'CID-01'])
+    await nodes['trace-form'].onsubmit({ target, preventDefault() {} });
+  assert.deepEqual(lookups, ['/api/trace?code=BID-01', '/api/trace?code=CID-01']);
+});
+
 test('factory reports invalidate totals, in-flight requests and Excel when filters change', async () => {
   const app = await setup('', '/reports');
   await app.run('initializeFactoryReports()');
