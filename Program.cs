@@ -244,6 +244,8 @@ public sealed class Program
         integration.MapGet("/trace", (string code, ProductionService service, CancellationToken ct) => service.TraceAsync(code, ct));
         integration.MapPost("/receipts", async (ReceiptAcknowledgement receipt, ProductionService service, CancellationToken ct) =>
             new { id = await service.AcknowledgeReceiptAsync(receipt, ct), receipt.ReceiptInspectionJson });
+        integration.MapGet("/production-actuals", (DateOnly from, DateOnly to, FactoryReportService reports, CancellationToken ct) =>
+            reports.ProductionActualsAsync(from, to, ct));
         integration.MapPost("/receipt-supplements", async (ReceiptSupplementAcknowledgement receipt, ProductionService service, CancellationToken ct) =>
             new { id = await service.AcknowledgeReceiptSupplementAsync(receipt, ct) });
         IResult AppShell(HttpContext context)
