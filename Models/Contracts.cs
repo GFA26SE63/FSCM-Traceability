@@ -212,6 +212,42 @@ public sealed record FactoryDispatchNoteDetail(
     string Status
 );
 
+public sealed record ProductionActualLineRow(
+    DateOnly ProductionDate,
+    string ProductionLine,
+    string? ProductionLineName,
+    Guid ProductId,
+    string Sku,
+    string ProductName,
+    long BatchCount,
+    long PalletCount,
+    long ScheduledCartons,
+    long SupplementalCartons,
+    long PackedCartons,
+    long DispatchedCartons,
+    long ReceivedCartons
+);
+
+public sealed record ProductionActualWarehouseRow(
+    DateOnly ProductionDate,
+    string ProductionLine,
+    Guid ProductId,
+    string Sku,
+    string ProductName,
+    Guid DestinationWarehouseId,
+    long DispatchedScheduledCartons,
+    long DispatchedSupplementalCartons,
+    long ReceivedScheduledCartons,
+    long ReceivedSupplementalCartons
+);
+
+public sealed record ProductionActualsReport(
+    DateOnly FromDate,
+    DateOnly ToDate,
+    ProductionActualLineRow[] Lines,
+    ProductionActualWarehouseRow[] Warehouses
+);
+
 public sealed class FactoryException(int status, string message) : Exception(message)
 {
     public int Status { get; } = status;
