@@ -7,7 +7,7 @@ const reportNumber = new Intl.NumberFormat('vi-VN');
 const reportVietnamDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' });
 const reportColors = ['#235bd8', '#087b5c', '#b65108', '#7743af', '#aa365c'];
 const dayMilliseconds = 86_400_000;
-const reportPageSize = 10;
+const reportTablePaging = new Map();
 
 function initializeFactoryReports() {
   const parts = Object.fromEntries(reportVietnamDate.formatToParts(new Date()).map(({ type, value }) => [type, value]));
@@ -171,36 +171,17 @@ function renderReportTable(id, title, headers, rows) {
   const sheet = [title, [headers, ...rows]];
   const makeTable = pageRows => table(headers, pageRows.map(row => row.map(cell =>
     typeof cell === 'number' ? reportNumber.format(cell) : cell)));
-  const pages = Math.ceil(rows.length / reportPageSize);
-  pager.hidden = pages <= 1;
-  if (pager.hidden) {
-    pager.replaceChildren();
-    container.replaceChildren(makeTable(rows));
-    return sheet;
+
+  const settings = {page: 1, size: reportTablePaging.get(id)?.size || 10};
+  reportTablePaging.set(id, settings);
+  function showPage() {
+    const offset = (settings.page - 1) * settings.size;
+    container.replaceChildren(makeTable(rows.slice(offset, offset + settings.size)));
+    mountFactoryPager(pager, settings.page, settings.size, rows.length,
+      value => { settings.page = value; showPage(); },
+      value => { settings.size = value; settings.page = 1; showPage(); });
   }
-
-  let page = 1;
-  const summary = el('span');
-  summary.setAttribute('aria-live', 'polite');
-  const previous = el('button', 'Trang trước', 'btn-sm');
-  const next = el('button', 'Trang sau', 'btn-sm');
-  previous.type = next.type = 'button';
-  previous.onclick = () => showPage(page - 1);
-  next.onclick = () => showPage(page + 1);
-  const controls = el('div', null, 'pager-buttons');
-  controls.append(previous, next);
-  pager.replaceChildren(summary, controls);
-
-  function showPage(number) {
-    page = number;
-    const offset = (page - 1) * reportPageSize;
-    container.replaceChildren(makeTable(rows.slice(offset, offset + reportPageSize)));
-    summary.textContent = `${reportNumber.format(rows.length)} dòng · Trang ${page}/${pages}`;
-    previous.disabled = page === 1;
-    next.disabled = page === pages;
-  }
-
-  showPage(1);
+  showPage();
   return sheet;
 }
 

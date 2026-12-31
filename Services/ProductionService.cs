@@ -41,6 +41,43 @@ public sealed partial class ProductionService(FactoryDbContext source, IFscmGate
     public async Task<FactoryBatchView[]> ListAsync(CancellationToken ct)
     {
         var batches = await source.Set<FactoryProductionBatch>().AsNoTracking().OrderByDescending(x => x.CreatedAt).Take(100).ToArrayAsync(ct);
+        return await BatchViewsAsync(batches, ct);
+    }
+
+    public static void ValidateBatchPage(int page, int pageSize)
+    {
+        if (page is < 1 or > 1000000 || pageSize is < 1 or > 100)
+            throw FactoryException.Validation("Trang từ 1; tối đa 100 dòng/trang.");
+    }
+
+    public IQueryable<FactoryProductionBatch> BatchListQuery(string? search, string? line)
+    {
+        var query = source.Set<FactoryProductionBatch>().AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(line)) query = query.Where(x => x.ProductionLine == line.Trim());
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToUpperInvariant();
+            query = query.Where(x => x.Code.ToUpper().Contains(term) || x.Sku.ToUpper().Contains(term) || x.ProductName.ToUpper().Contains(term));
+        }
+        return query;
+    }
+
+    public async Task<FactoryBatchPage> ListPageAsync(int page, int pageSize, string? search, string? line, bool oldestFirst, CancellationToken ct)
+    {
+        ValidateBatchPage(page, pageSize);
+        var query = BatchListQuery(search, line);
+        var total = await query.CountAsync(ct);
+        page = Math.Min(page, Math.Max(1, (int)Math.Ceiling(total / (double)pageSize)));
+        var ordered = oldestFirst
+            ? query.OrderBy(x => x.ProductionDate).ThenBy(x => x.CreatedAt).ThenBy(x => x.Id)
+            : query.OrderByDescending(x => x.ProductionDate).ThenByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id);
+        var batches = await ordered.Skip((page - 1) * pageSize).Take(pageSize).ToArrayAsync(ct);
+        var lines = await source.Set<FactoryProductionBatch>().AsNoTracking().Select(x => x.ProductionLine).Distinct().OrderBy(x => x).ToArrayAsync(ct);
+        return new(await BatchViewsAsync(batches, ct), page, pageSize, total, lines);
+    }
+
+    private async Task<FactoryBatchView[]> BatchViewsAsync(FactoryProductionBatch[] batches, CancellationToken ct)
+    {
         var ids = batches.Select(x => x.Id).ToArray();
         var pallets = await source.Set<FactoryPallet>().AsNoTracking().Where(x => ids.Contains(x.ProductionBatchId)).ToArrayAsync(ct);
         var palletIds = pallets.Select(x => x.Id).ToArray();
