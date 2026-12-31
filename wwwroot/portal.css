@@ -220,3 +220,8 @@ body:not(.signed-in) .portal-topbar, #toggle-factory-menu { display: none; }
   .factory-password-toggle { height: 36px; }
   .factory-pager { justify-content: start; }
 }
+
+.factory-export, .factory-close { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.factory-close { width: 38px; height: 38px; padding: 0; }
+#production-schedules .factory-export { color: var(--primary); padding: 8px; font-size: 13px; font-weight: 600; }
+#production-schedules .factory-export:hover:not(:disabled) { background: var(--sea); }

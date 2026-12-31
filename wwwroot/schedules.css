@@ -52,9 +52,9 @@
 #production-schedules th:first-child, #production-schedules td:first-child { text-align: left }
 #production-schedules .px-sku td:first-child { padding: 0 }
 #production-schedules .px-sku:hover { background: var(--wash) }
-#production-schedules .px-line { gap: 10px; width: 100%; padding: var(--rh) 9px; text-align: left; min-height: 43px; line-height: 1.35 }
-#production-schedules .px-prod { display: block }
-#production-schedules .px-code { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; line-height: 1.3 }
+#production-schedules .px-line { justify-content: flex-start; gap: 10px; width: 100%; padding: var(--rh) 10px; text-align: left; min-height: 43px; line-height: 1.35 }
+#production-schedules .px-prod { display: block; width: 100%; min-width: 0; text-align: left }
+#production-schedules .px-code { display: flex; justify-content: flex-start; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; line-height: 1.3 }
 #production-schedules .px-name { display: block; font-size: 13px; color: var(--sub); margin-top: 2px }
 #production-schedules .px-day .px-total { width: 10% }
 #production-schedules .px-day .px-done { width: 14% }

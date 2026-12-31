@@ -227,6 +227,8 @@ function createScheduleBoard() {
     const issues = products.filter(p => !p.unitsPerCarton);
     if (!issues.length) issuesOnly = false;
     const visible = issuesOnly ? issues : products;
+    bindListExport('schedule', 'Lịch sản xuất', ['SKU', 'Sản phẩm', 'Kế hoạch', 'Đã sản xuất', 'Còn lại'],
+      visible.map(product => [product.sku, product.productName, product.cartonCount, produced(product), remaining(product)]));
     summary(products, issues, visible);
     const grid = el('table', null, mode === 'day' ? 'px-day' : 'px-matrix px-' + mode);
     grid.setAttribute('aria-label', 'Sản lượng theo SKU · ' + rangeLabel(plan.from, plan.to) + ' · đơn vị thùng');
@@ -247,6 +249,7 @@ function createScheduleBoard() {
     const token = ++loadId;
     const day = picker.value;
     plan = null;
+    $('export-schedule').disabled = true;
     if ($('px-modal').open) $('px-modal').close();
     totals.replaceChildren();
     caption.hidden = true;

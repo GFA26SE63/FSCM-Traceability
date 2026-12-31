@@ -5,15 +5,15 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
     <link rel="icon" href="/fscm-logo.png" />
-    <link rel="stylesheet" href="/app.css?v=factory-5" />
-    <link rel="stylesheet" href="/schedules.css?v=factory-5" />
-    <link rel="stylesheet" href="/portal.css?v=factory-6" />
+    <link rel="stylesheet" href="/app.css?v=factory-8" />
+    <link rel="stylesheet" href="/schedules.css?v=factory-7" />
+    <link rel="stylesheet" href="/portal.css?v=factory-7" />
     <script src="/report-workbook.js" defer></script>
-    <script src="/reports.js?v=factory-5" defer></script>
-    <script src="/transport.js?v=portal-layout-1" defer></script>
-    <script src="/schedules.js?v=2" defer></script>
-    <script src="/production.js?v=2" defer></script>
-    <script src="/app.js?v=factory-6" defer></script>
+    <script src="/reports.js?v=factory-7" defer></script>
+    <script src="/transport.js?v=portal-layout-2" defer></script>
+    <script src="/schedules.js?v=3" defer></script>
+    <script src="/production.js?v=3" defer></script>
+    <script src="/app.js?v=factory-7" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Đến nội dung chính</a>
@@ -88,7 +88,7 @@
             <h2>Lịch sử cấp mã</h2>
             <div class="row-actions">
               <a class="button" href="/production-schedules">Mở lịch sản xuất</a>
-              <button type="button" id="refresh">Tải lại</button>
+              <button type="button" id="refresh">Tải lại</button><button type="button" class="factory-export" id="export-production" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button>
               <button type="button" id="start-manual-production" class="primary">Tạo lô thủ công</button>
             </div>
           </div>
@@ -100,7 +100,7 @@
               <span class="eyebrow" id="production-caption"></span>
               <h2 id="production-title">Ghi nhận sản xuất</h2>
             </div>
-            <button type="button" id="close-production">Đóng</button>
+            <button type="button" id="close-production" class="factory-close" aria-label="Đóng" title="Đóng"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-x"></use></svg></button>
           </div>
           <div id="production-context" hidden>
             <strong id="production-product"></strong>
@@ -138,7 +138,7 @@
                 >Hạn sử dụng<input name="expirationDate" id="production-expiry" type="date" readonly aria-describedby="production-expiry-hint" />
                 <small id="production-expiry-hint" class="muted" aria-live="polite"></small>
               </label>
-              <label id="production-plan-field">Kế hoạch sản xuất<select id="production-plan"><option value="">Tự liên kết kế hoạch trong ngày</option></select><small id="production-plan-hint" class="muted">Chọn kế hoạch khi sản xuất sớm hoặc trễ.</small></label>
+              <label id="production-plan-field">Kế hoạch sản xuất<select id="production-plan"><option value="">Tự liên kết kế hoạch trong ngày</option></select><small id="production-plan-hint" class="error" role="alert" hidden></small></label>
               <label id="production-units-field">Sản phẩm / thùng<input id="units-per-carton" type="number" readonly /></label>
             </div>
             <p id="production-timing" hidden></p>
@@ -169,7 +169,6 @@
               <label>Tham chiếu (nếu có)
                 <input id="supplement-reference" type="text" maxlength="120" placeholder="Mã kho hoặc số biên bản" />
               </label>
-              <small id="supplement-hint"></small>
             </div>
             <div id="production-error" class="error" role="alert"></div>
             <div class="form-footer">
@@ -183,7 +182,7 @@
             <div>
               <div class="px-title"><h2>Lịch theo kỳ</h2><span class="px-lock">Đã công bố</span></div>
             </div>
-            <button type="button" id="schedule-refresh">Tải lại</button>
+            <div class="row-actions"><button type="button" id="schedule-refresh">Tải lại</button><button type="button" class="factory-export" id="export-schedule" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button></div>
           </div>
           <div class="px-tools">
             <div class="px-period">
@@ -273,11 +272,11 @@
                   <option value="newest">Mới nhất</option>
                   <option value="oldest">Cũ nhất</option>
                 </select>
-                <button id="clear-ready-filters" type="button">Xóa lọc</button>
+                <button id="clear-ready-filters" type="button"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg> Xóa lọc</button>
               </div></div>
             </div>
             <section class="list-box">
-              <div class="section-title"><h2>Danh sách lô sẵn sàng xuất</h2><button id="refresh-ready" type="button">Tải lại</button></div>
+              <div class="section-title"><h2>Danh sách lô sẵn sàng xuất</h2><div class="row-actions"><button id="refresh-ready" type="button">Tải lại</button><button type="button" class="factory-export" id="export-ready" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button></div></div>
               <span id="ready-pallet-count-label" class="muted"></span>
               <div id="ready-pallets-table" class="table-wrap"></div>
             </section>
@@ -297,10 +296,10 @@
                 <option value="PartiallyReceived">Đã nhận một phần</option>
                 <option value="Received">Đã nhận kho</option>
               </select>
-              <button id="clear-dispatch-filters" type="button">Xóa lọc</button>
+              <button id="clear-dispatch-filters" type="button"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg> Xóa lọc</button>
             </div></div>
             <section class="list-box">
-              <div class="section-title"><h2>Danh sách phiếu xuất kho nhà máy</h2><button type="button" id="btn-refresh-dispatches">Tải lại</button></div>
+              <div class="section-title"><h2>Danh sách phiếu xuất kho nhà máy</h2><div class="row-actions"><button type="button" id="btn-refresh-dispatches">Tải lại</button><button type="button" class="factory-export" id="export-dispatches" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button></div></div>
               <div id="dispatch-notes-table" class="table-wrap"></div>
               <nav id="dispatch-notes-pager" class="mapping-pager" aria-label="Phân trang phiếu xuất"></nav>
             </section>
@@ -309,7 +308,7 @@
           <!-- View 3: Danh sách lô sản xuất (Batch list) -->
           <div id="view-batch-list" class="issuance-view" hidden>
             <section class="list-box">
-              <div class="section-title"><h2>Danh sách lô sản xuất gần đây</h2><button id="refresh-recent-batches" type="button">Tải lại</button></div>
+              <div class="section-title"><h2>Danh sách lô sản xuất gần đây</h2><div class="row-actions"><button id="refresh-recent-batches" type="button">Tải lại</button><button type="button" class="factory-export" id="export-batches" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button></div></div>
               <div id="batches" class="table-wrap"></div>
             </section>
           </div>
@@ -319,7 +318,7 @@
             <div>
               <h2>Sản xuất bù hàng</h2>
             </div>
-            <button type="button" id="btn-refresh-replenishments" class="btn-sm">Tải lại</button>
+            <button type="button" id="btn-refresh-replenishments" class="btn-sm">Tải lại</button><button type="button" class="factory-export" id="export-replenishments" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button>
           </div>
 
           <div id="replenishments-table" class="table-wrap"></div>
@@ -330,7 +329,7 @@
               <span class="eyebrow">CHI TIẾT LÔ & DANH SÁCH MAPPING</span>
               <h2 id="batch-title">Lô sản xuất</h2>
             </div>
-            <button type="button" id="close-batch">Đóng</button>
+            <button type="button" id="close-batch" class="factory-close" aria-label="Đóng" title="Đóng"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-x"></use></svg></button>
           </div>
           <p id="batch-notice" role="status" aria-live="polite"></p>
           <section id="batch-detail"></section>
@@ -360,7 +359,7 @@
               <span class="eyebrow">SERIAL SẢN PHẨM TRONG CARTON</span>
               <h2 id="serial-title">Serial sản phẩm</h2>
             </div>
-            <button type="button" id="close-serial">Đóng</button>
+            <button type="button" id="close-serial" class="factory-close" aria-label="Đóng" title="Đóng"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-x"></use></svg></button>
           </div>
           <p id="serial-scope" class="muted"></p>
           <div id="serial-results"></div>
@@ -378,7 +377,7 @@
             </div>
             <div class="row-actions">
               <a id="dispatch-print-btn" hidden class="button primary" target="_blank" rel="noopener">In Phiếu Xuất (A4)</a>
-              <button type="button" id="close-dispatch">Đóng</button>
+              <button type="button" id="close-dispatch" class="factory-close" aria-label="Đóng" title="Đóng"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-x"></use></svg></button>
             </div>
           </div>
           <div id="dispatch-detail-content"></div>
@@ -391,7 +390,7 @@
             </div>
             <div class="row-actions">
               <a id="dispatch-pallet-qr" class="button primary" target="_blank" rel="noopener">In nhãn carton</a>
-              <button type="button" id="close-dispatch-pallet" autofocus>Đóng</button>
+              <button type="button" id="close-dispatch-pallet" autofocus class="factory-close" aria-label="Đóng" title="Đóng"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-x"></use></svg></button>
             </div>
           </div>
           <div id="dispatch-pallet-content"></div>
@@ -438,7 +437,7 @@
                 <input id="sku-sync-times" placeholder="VD: 08:00, 15:30" aria-describedby="sku-sync-times-hint" disabled />
               </label>
               <div class="row-actions"><button id="sku-sync-save" class="primary" disabled>Lưu lịch đồng bộ</button></div>
-              <small id="sku-sync-times-hint">Nhập HH:mm, cách nhau bằng dấu phẩy.</small>
+              <small id="sku-sync-times-hint" hidden></small>
             </form>
             <p id="sku-sync-status" class="muted" role="status"></p>
             <button type="button" id="open-sku-sync-history">Xem lịch sử đồng bộ</button>
@@ -447,7 +446,8 @@
                 <h2 id="sku-sync-history-title">Lịch sử đồng bộ SKU</h2>
                 <div class="row-actions">
                   <button type="button" id="refresh-sku-sync-history">Tải lại</button>
-                  <button type="button" id="close-sku-sync-history">Đóng</button>
+                  <button type="button" class="factory-export" id="export-sync-history" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button>
+                  <button type="button" id="close-sku-sync-history" class="factory-close" aria-label="Đóng" title="Đóng"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-x"></use></svg></button>
                 </div>
               </div>
               <p id="sku-sync-history-status" class="muted" role="status"></p>
@@ -470,7 +470,7 @@
             <div class="section-title">
               <h2 id="factory-transport-list-title">Danh sách xe</h2>
               <div class="row-actions">
-                <button id="refresh-factory-transport" type="button">Tải lại</button>
+                <button id="refresh-factory-transport" type="button">Tải lại</button><button type="button" class="factory-export" id="export-transport" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button>
                 <button id="add-factory-vehicle" type="button" class="primary">Thêm xe</button>
                 <button id="add-factory-driver" type="button" class="primary" hidden>Thêm tài xế</button>
               </div>
@@ -486,13 +486,13 @@
           </div>
           <section id="standards-lines" class="list-box">
             <div class="section-title"><h2>Danh sách line sản xuất</h2><div class="row-actions">
-              <button id="refresh-lines" type="button">Tải lại</button><button id="add-production-line" type="button" class="primary">Thêm line</button>
+              <button id="refresh-lines" type="button">Tải lại</button><button type="button" class="factory-export" id="export-lines" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button><button id="add-production-line" type="button" class="primary">Thêm line</button>
             </div></div>
             <div id="line-rules-summary"></div>
           </section>
           <section id="standards-packaging" class="list-box" hidden>
             <div class="section-title"><h2>Danh sách quy chuẩn đóng gói</h2><div class="row-actions">
-              <button id="refresh-packaging" type="button">Tải lại</button><button id="add-packaging" type="button" class="primary">Thêm quy chuẩn</button>
+              <button id="refresh-packaging" type="button">Tải lại</button><button type="button" class="factory-export" id="export-packaging" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button><button id="add-packaging" type="button" class="primary">Thêm quy chuẩn</button>
             </div></div>
             <div id="packaging-notice" role="status"></div>
             <div id="packaging-specs-table"></div>
@@ -508,7 +508,7 @@
           </form>
         </dialog>
         <dialog id="packaging-edit-dialog" aria-labelledby="packaging-edit-title">
-          <div class="dialog-header"><h2 id="packaging-edit-title">Quy chuẩn đóng gói</h2><button id="close-packaging-edit" type="button">Đóng</button></div>
+          <div class="dialog-header"><h2 id="packaging-edit-title">Quy chuẩn đóng gói</h2><button id="close-packaging-edit" type="button" class="factory-close" aria-label="Đóng" title="Đóng"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-x"></use></svg></button></div>
             <form id="packaging-spec-form" class="standards-form">
               <div class="wide picker-field">
                 <span class="field-label">SKU</span>
@@ -526,7 +526,7 @@
         <dialog id="factory-password-dialog" aria-labelledby="factory-password-title">
           <div class="dialog-header">
             <h2 id="factory-password-title">Đổi mật khẩu</h2>
-            <button id="close-factory-password" type="button">Đóng</button>
+            <button id="close-factory-password" type="button" class="factory-close" aria-label="Đóng" title="Đóng"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-x"></use></svg></button>
           </div>
           <form id="factory-password-form" class="stack-fields">
             <div id="factory-current-password-field" class="factory-password-field">
@@ -576,9 +576,9 @@
             </select></label>
             <div class="report-actions">
               <button class="primary" type="submit">Xem báo cáo</button>
-              <button id="report-export" type="button" disabled>Xuất Excel</button>
+              <button id="report-export" type="button" disabled class="factory-export"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button>
             </div>
-            <button id="clear-report-filters" type="button">Xóa lọc</button>
+            <button id="clear-report-filters" type="button"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg> Xóa lọc</button>
           </form></div>
           <p id="report-status" role="status" aria-live="polite"></p>
           <div id="report-totals" class="report-totals"></div>
@@ -609,7 +609,7 @@
               <span class="eyebrow">CHỌN SẢN PHẨM</span>
               <h2 id="sku-picker-title">Chọn SKU</h2>
             </div>
-            <button type="button" id="close-sku-picker">Đóng</button>
+            <button type="button" id="close-sku-picker" class="factory-close" aria-label="Đóng" title="Đóng"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-x"></use></svg></button>
           </div>
           <div class="line-dialog-toolbar">
             <input id="sku-picker-search" type="search" aria-label="Tìm theo mã SKU hoặc tên sản phẩm" placeholder="Tìm nhanh theo mã SKU hoặc tên sản phẩm..." autocomplete="off" />
@@ -623,7 +623,7 @@
               <span class="eyebrow">CẤU HÌNH LINE – SKU</span>
               <h2 id="line-sku-dialog-title">Chọn SKU cho Line</h2>
             </div>
-            <button type="button" id="close-line-sku-dialog">Đóng</button>
+            <button type="button" id="close-line-sku-dialog" class="factory-close" aria-label="Đóng" title="Đóng"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-x"></use></svg></button>
           </div>
           <div class="line-dialog-toolbar">
             <input id="rule-sku-search" type="search" aria-label="Tìm theo mã SKU hoặc tên sản phẩm" placeholder="Tìm mã SKU hoặc tên sản phẩm" autocomplete="off" />
