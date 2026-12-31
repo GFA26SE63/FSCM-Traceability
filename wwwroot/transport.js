@@ -2,6 +2,7 @@ const factoryTransport = (() => {
   let catalog = { vehicles: [], drivers: [] }, error = '', loaded = false;
   let currentTab = 'vehicles';
   const paging = { vehicles: { page: 1, size: 10 }, drivers: { page: 1, size: 10 } };
+  const filters = {vehicles: {search: '', status: '', sort: 'asc'}, drivers: {search: '', status: '', sort: 'asc'}};
   const active = key => catalog[key].filter(item => item.isActive);
   function fill(select, key, label) {
     const value = select.value;
@@ -74,13 +75,24 @@ const factoryTransport = (() => {
     const state = item => item.isActive ? 'Hoạt động' : 'Ngừng sử dụng';
     const headers = vehicles ? ['Biển số', 'Loại xe', 'Sức chứa (thùng)', 'Trạng thái', 'Thao tác']
       : ['Mã', 'Họ tên', 'Điện thoại', 'Giấy phép lái xe', 'Trạng thái', 'Thao tác'];
-    const rows = catalog[currentTab].map(item => vehicles
+
+    const filter = filters[currentTab], query = foldSearch(filter.search.trim());
+    const items = catalog[currentTab].filter(item =>
+      (!filter.status || String(item.isActive) === filter.status) &&
+      foldSearch(vehicles ? [item.plateNumber, item.vehicleType].join(' ') :
+        [item.code, item.fullName, item.phone, item.licenseNumber].join(' ')).includes(query))
+      .slice().sort((a, b) => (filter.sort === 'desc' ? -1 : 1) *
+        String(vehicles ? a.plateNumber : a.code).localeCompare(String(vehicles ? b.plateNumber : b.code), 'vi', {numeric: true}));
+    const rows = items.map(item => vehicles
       ? [item.plateNumber, item.vehicleType, item.capacity.toLocaleString('vi-VN'), state(item), actions(item)]
       : [item.code, item.fullName, item.phone, item.licenseNumber, state(item), actions(item)]);
     renderPagedList(container, headers, rows, paging[currentTab]);
   }
   function selectTab(tab) {
     currentTab = tab;
+    $('transport-search').value = filters[tab].search;
+    $('transport-status-filter').value = filters[tab].status;
+    $('transport-sort').value = filters[tab].sort;
     $('factory-transport-list-title').textContent = tab === 'vehicles' ? 'Danh sách xe' : 'Danh sách tài xế';
     $('add-factory-vehicle').hidden = tab !== 'vehicles';
     $('add-factory-driver').hidden = tab !== 'drivers';
@@ -146,5 +158,16 @@ const factoryTransport = (() => {
     dialog.showModal();
     controls[vehicle ? (item ? 'vehicleType' : 'plateNumber') : (item ? 'fullName' : 'code')].focus();
   }
+
+  for (const [suffix, key] of [['search', 'search'], ['status-filter', 'status'], ['sort', 'sort']]) {
+    const control = document.getElementById('transport-' + suffix);
+    if (control) control[key === 'search' ? 'oninput' : 'onchange'] = () => {
+      filters[currentTab][key] = control.value; paging[currentTab].page = 1; render();
+    };
+  }
+  if (document.getElementById('clear-transport-filters')) document.getElementById('clear-transport-filters').onclick = () => {
+    filters[currentTab] = {search: '', status: '', sort: 'asc'};
+    paging[currentTab].page = 1; selectTab(currentTab);
+  };
   return { load, fields, read, ready, edit, selectTab };
 })();

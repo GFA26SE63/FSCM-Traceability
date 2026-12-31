@@ -134,7 +134,7 @@ async function setup(hash = '', pathname = '/') {
   const nodes = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(match => [match[1], new Element('div')]));
   const requests = [], location = { pathname, search: '', hash, reload() {} };
   const context = vm.createContext({
-    Node: Element, Date, URLSearchParams, console,
+    Node: Element, Date, URL, URLSearchParams, console,
     crypto: { randomUUID: () => 'request-key' },
     document: { getElementById(id) { assert.ok(nodes[id], `Unknown element ${id}`); return nodes[id]; }, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag), createTextNode: text => { const node = new Element('#text'); node.textContent = text; return node; }, body: new Element('body') },
     Option: class extends Element { constructor(text, value) { super('option'); this.textContent = text; this.value = value; } },
@@ -159,9 +159,10 @@ async function setup(hash = '', pathname = '/') {
         drivers: [{ id: 'driver-1', code: 'TX01', fullName: 'Tài xế Ba', phone: '0901234567', licenseNumber: 'GPLX01', isActive: true }, { id: 'driver-old', code: 'OLD', fullName: 'Tài xế ngừng', phone: '0900000000', licenseNumber: 'OLD', isActive: false }]
       };
       else if (url.pathname === '/api/cartons/ready') data = [];
+      else if (url.pathname === '/api/batches/paged') data = {page:Number(url.searchParams.get('page')),pageSize:Number(url.searchParams.get('pageSize')),totalCount:1,lines:['A'],items:[{batch,sku:'SKU001',productName:'Product',cartonCount:20,unitCount:240}]};
       else if (url.pathname === '/api/batches') data = [{ batch, sku: 'SKU001', productName: 'Product', pallets: [pallet], cartonCount: 20, unitCount: 240 }];
       else if (url.pathname === '/api/batches/' + batchId) data = { batch, sku: 'SKU001', productName: 'Product', pallets: [{ pallet, cartonCount: 20, unitCount: 240 }], cartonCount: 20, unitCount: 240 };
-      else if (url.pathname.endsWith('/mapping')) data = { page: Number(url.searchParams.get('page')), pageSize: 50, totalCount: 120,
+      else if (url.pathname.endsWith('/mapping')) data = { page: Number(url.searchParams.get('page')), pageSize: Number(url.searchParams.get('pageSize')), totalCount: 120,
         items: [{ batchCode: batch.code, palletCode: pallet.code, cartonCode: carton, sku: 'SKU001', unitCode: 'UID-F01-20261113-A-0001-000001', unitsInCarton: 12, productionDate: batch.productionDate, expirationDate: batch.expirationDate }] };
       else throw new Error('Unexpected request ' + request);
       return { status: 200, ok: true, json: async () => data };
@@ -216,11 +217,11 @@ test('factory report tables paginate independently and reset when the report is 
   const line = app.nodes['report-line-rows'];
   const linePager = app.nodes['report-line-rows-pager'];
   app.run("renderDispatchReport({ rows: dispatchRows }, new Map([['warehouse', 'Kho Bình Tân']]), '')");
-  assert.match(detailPager.textContent, /12 dòng · Trang 1\/2/);
+  assert.match(detailPager.textContent, /Hiển thị 1–10 \/ 12/);
   assert.doesNotMatch(detail.textContent, /14\/11\/2026/);
-  find(detailPager, 'Trang sau').onclick();
+  await find(detailPager, 'Sau').onclick();
   assert.match(detail.textContent, /14\/11\/2026/);
-  assert.equal(find(detailPager, 'Trang sau').disabled, true);
+  assert.equal(find(detailPager, 'Sau').disabled, true);
 
   const productionSheets = app.run("renderProductionReport(productionRows, '2026-11-01', '2026-11-30')");
   assert.equal(productionSheets[0][1].length, 13);
@@ -228,23 +229,23 @@ test('factory report tables paginate independently and reset when the report is 
   assert.equal(productionSheets[1][1].at(-1).at(-1), 240);
   const totals = app.nodes['report-totals'].textContent;
   const legend = app.nodes['report-chart-legend'].textContent;
-  assert.match(detailPager.textContent, /Trang 1\/2/);
+  assert.match(detailPager.textContent, /Hiển thị 1–10 \/ 12/);
   assert.doesNotMatch(detail.textContent, /SKU-12/);
-  find(detailPager, 'Trang sau').onclick();
+  await find(detailPager, 'Sau').onclick();
   assert.match(detail.textContent, /SKU-12/);
   assert.match(line.textContent, /25\/11\/2026/);
-  assert.match(linePager.textContent, /Trang 1\/2/);
-  find(linePager, 'Trang sau').onclick();
+  assert.match(linePager.textContent, /Hiển thị 1–10 \/ 12/);
+  await find(linePager, 'Sau').onclick();
   assert.match(line.textContent, /14\/11\/2026/);
-  assert.match(detailPager.textContent, /Trang 2\/2/);
-  find(linePager, 'Trang trước').onclick();
+  assert.match(detailPager.textContent, /Hiển thị 11–12 \/ 12/);
+  await find(linePager, 'Trước').onclick();
   assert.match(line.textContent, /25\/11\/2026/);
   assert.equal(app.nodes['report-totals'].textContent, totals);
   assert.equal(app.nodes['report-chart-legend'].textContent, legend);
 
   app.run("renderProductionReport(productionRows.slice(0, 1), '2026-11-01', '2026-11-30')");
-  assert.equal(detailPager.hidden, true);
-  assert.equal(linePager.hidden, true);
+  assert.equal(detailPager.hidden, false);
+  assert.equal(linePager.hidden, false);
   assert.match(detail.textContent, /SKU-1/);
 });
 
@@ -556,27 +557,25 @@ test('clicking the actual batch detail action opens a visible dialog and loads p
   assert.ok(app.requests.some(url => url.includes('/mapping?')));
 });
 
-test('carton table has a "Hiện các serial" button that opens a 10-per-page serial popup for that carton', async () => {
+test('carton tab prints carton QR without exposing product serial actions', async () => {
   const app = await setup(); await app.run(`openBatch('${batchId}')`);
   const text = app.nodes['mapping-results'].textContent;
-  assert.ok(text.includes(carton)); assert.ok(text.includes('Serial sản phẩm')); assert.ok(!text.includes('Mapping'));
-  assert.ok(!text.includes('UID-F01-20261113-A-0001-000001'));
-  assert.ok(findLink(app.nodes['mapping-results'], 'In QR sản phẩm'));
-  const show = find(app.nodes['mapping-results'], 'Hiện các serial (12)'); assert.ok(show);
-  await show.onclick();
-  assert.equal(app.nodes['serial-dialog'].open, true);
-  assert.equal(app.nodes['batch-dialog'].open, true);
-  const url = new URL(app.requests.at(-1), 'http://factory.test/');
-  assert.equal(url.searchParams.get('level'), 'units'); assert.equal(url.searchParams.get('carton'), carton);
-  assert.equal(url.searchParams.get('pallet'), ''); assert.equal(url.searchParams.get('pageSize'), '10');
-  assert.ok(app.nodes['serial-results'].textContent.includes('UID-F01-20261113-A-0001-000001'));
-  await find(app.nodes['serial-pager'], 'Trang sau').onclick();
-  assert.equal(new URL(app.requests.at(-1), 'http://factory.test/').searchParams.get('page'), '2');
-  app.nodes['close-serial'].onclick(); assert.equal(app.nodes['serial-dialog'].open, false); assert.equal(app.nodes['batch-dialog'].open, true);
+  assert.match(text, /STT/); assert.ok(text.includes(carton));
+  assert.doesNotMatch(text, /Serial sản phẩm|Hiện các serial|UID-/);
+  const print = findLink(app.nodes['mapping-results'], 'In QR');
+  assert.equal(print.href, '/api/cartons/' + carton + '/labels');
+  assert.equal(app.nodes['batch-cartons'].hidden, false);
+  assert.equal(app.nodes['batch-inspection'].hidden, true);
+  app.nodes['batch-tab-inspection'].onclick();
+  assert.equal(app.nodes['batch-cartons'].hidden, true);
+  assert.equal(app.nodes['batch-inspection'].hidden, false);
+  app.nodes['batch-tab-cartons'].onclick();
+  assert.equal(app.nodes['batch-cartons'].hidden, false);
 });
+
 test('carton mapping pages through the selected production lot', async () => {
   const app = await setup(); await app.run("openBatch('" + batchId + "')");
-  await find(app.nodes['mapping-pager'], 'Trang sau').onclick();
+  await find(app.nodes['mapping-pager'], 'Sau').onclick();
   const url = new URL(app.requests.at(-1), 'http://factory.test/');
   assert.equal(url.searchParams.get('page'), '2');
   assert.equal(url.searchParams.get('level'), 'cartons');
@@ -594,14 +593,14 @@ test('saved detail URL restores a batch and pallet filter without depending on t
 });
 
 
-test('searching a serial resets the carton mapping to the first page', async () => {
+test('searching a carton ID resets the carton mapping to the first page', async () => {
   const app = await setup(); await app.run("openBatch('" + batchId + "')");
-  await find(app.nodes['mapping-pager'], 'Trang sau').onclick();
-  app.nodes['mapping-search'].value = 'uid-000001';
+  await find(app.nodes['mapping-pager'], 'Sau').onclick();
+  app.nodes['mapping-search'].value = 'cid-000001';
   app.nodes['mapping-filter'].onsubmit({ preventDefault() {} });
   await new Promise(resolve => setImmediate(resolve));
   const url = new URL(app.requests.at(-1), 'http://factory.test/');
-  assert.equal(url.searchParams.get('search'), 'uid-000001');
+  assert.equal(url.searchParams.get('search'), 'cid-000001');
   assert.equal(url.searchParams.get('page'), '1');
 });
 
@@ -610,7 +609,7 @@ test('inspection details show missing and quarantined cartons without treating t
   const report = JSON.stringify([{ CartonCode: 'C-DAMAGED', Disposition: 'Damaged', Reason: 'Wet', QuarantineLocation: 'Q-01' }, { CartonCode: 'C-MISSING', Disposition: 'Missing', Reason: 'Absent' }]);
   app.context.report = report;
   app.run('batchView.pallets[0].pallet.receiptInspectionJson = report; renderBatch()');
-  const text = app.nodes['batch-detail'].textContent;
+  const text = app.nodes['inspection-results'].textContent;
   assert.ok(text.includes('Hỏng · cách ly')); assert.ok(text.includes('Q-01')); assert.ok(text.includes('Thiếu')); assert.ok(text.includes('C-MISSING'));
 });
 
@@ -631,7 +630,7 @@ test('batch list and detail offer a single sheet with batch and carton labels', 
   assert.ok(find(app.context.document.body, 'Xem chi tiết'));
   await app.run(`openBatch('${batchId}')`);
   assert.equal(findLink(app.nodes['batch-detail'], 'In QR lô'), undefined);
-  assert.equal(findLink(app.nodes['batch-detail'], 'In QR lô và thùng carton').href, '/api/batches/' + batchId + '/labels?cartons=true');
+  assert.equal(app.nodes['batch-carton-labels'].href, '/api/batches/' + batchId + '/labels?cartons=true');
 });
 
 test('issuance section provides 3 subtabs for carton dispatch, dispatch book, and batch list', async () => {
@@ -783,11 +782,11 @@ test('dispatch book pages through results and resets the page when search change
   };`);
   await app.run('loadDispatchNotes()');
   const pager = app.nodes['dispatch-notes-pager'];
-  assert.match(pager.textContent, /17 phiếu · Trang 1\/2/);
-  assert.equal(find(pager, 'Trang trước').disabled, true);
-  await find(pager, 'Trang sau').onclick();
+  assert.match(pager.textContent, /Hiển thị 1–10 \/ 17/);
+  assert.equal(find(pager, 'Trước').disabled, true);
+  await find(pager, 'Sau').onclick();
   assert.match(app.nodes['dispatch-notes-table'].textContent, /PXN-002/);
-  assert.equal(find(pager, 'Trang sau').disabled, true);
+  assert.equal(find(pager, 'Sau').disabled, true);
 
   const status = app.nodes['dispatch-notes-status'];
   status.value = 'PartiallyReceived';
@@ -1116,7 +1115,7 @@ test('packaging delete identifies the SKU and quantity and only submits on expli
 test('production displays batch history without the summary dashboard', async () => {
   const app = await setup('', '/production');
   app.context.fixture = { batch, sku: 'SKU001', cartonCount: 150 };
-  app.run("api = async url => url === '/api/batches' ? [fixture] : []");
+  app.run("api = async url => url.startsWith('/api/batches/paged?') ? {items:[fixture],page:1,pageSize:10,totalCount:1,lines:['A']} : []");
   await app.run('refresh()');
   assert.equal(app.nodes.stats, undefined);
   assert.match(app.nodes['production-history'].textContent, /150 thùng/);
@@ -1228,7 +1227,7 @@ test('production history and carton mapping distinguish a mixed lot from a secon
   const { nodes, run, context } = app;
   context.detailFixture = { batch: { ...batch, supplementalCartonCount:5, supplementReason:'replacement', supplementReference:'BB-14' },
     sku:'SKU001', productName:'Sữa', cartonCount:25, unitCount:300, pallets:[] };
-  run(`api = async url => url === '/api/batches' ? [detailFixture] : url.includes('/mapping?')
+  run(`api = async url => url.startsWith('/api/batches/paged?') ? {items:[detailFixture],totalCount:1,page:1,pageSize:10,lines:['A']} : url.includes('/mapping?')
     ? { page:1, pageSize:50, totalCount:1, items:[{ cartonCode:'CID-25', unitsInCarton:12, isSupplemental:true }] }
     : url.startsWith('/api/batches/') ? detailFixture : [];`);
   await run('refresh()');
@@ -1276,4 +1275,93 @@ test('quick fill only caps a large release at the physical code limit of one lot
   nodes['production-fill'].onclick();
   assert.equal(nodes['production-carton-count'].value, 4166);
   assert.match(nodes['production-split'].textContent, /còn 1734 thùng/);
+});
+
+test('batch filters and page size are sent to the server, and export fetches all matching pages', async () => {
+  const app = await setup('', '/production');
+  app.run(`let batchRequests = [];
+    api = async url => {
+      batchRequests.push(url);
+      const params = new URL(url, 'http://factory.test').searchParams;
+      const page = Number(params.get('page')), size = Number(params.get('pageSize'));
+      return {page,pageSize:size,totalCount:125,lines:['A','B'],items:Array.from({length:Math.min(size,125-(page-1)*size)}, (_,i) => ({
+        batch:{...${JSON.stringify(batch)},code:'BID-' + ((page-1)*size+i+1)},sku:'SKU001',productName:'Sữa',cartonCount:10,unitCount:120
+      }))};
+    };`);
+  await app.run('refresh(false)');
+  const container = app.nodes['production-history'];
+  await find(container, 'Sau').onclick();
+  assert.equal(app.run("batchListPaging.production.page"), 2);
+  app.nodes['production-search'].value = 'SKU001';
+  await app.nodes['production-search'].oninput();
+  assert.equal(app.run("batchListPaging.production.page"), 1);
+  app.nodes['production-sort'].value = 'oldest'; await app.nodes['production-sort'].onchange();
+  app.nodes['production-line-filter'].value = 'B'; await app.nodes['production-line-filter'].onchange();
+  let params = new URL(app.run('batchRequests.at(-1)'), 'http://factory.test').searchParams;
+  assert.equal(params.get('search'),'SKU001'); assert.equal(params.get('line'),'B');
+  assert.equal(params.get('oldestFirst'),'true');
+  const size = container.children[1].children.find(node => node.tagName === 'select');
+  size.value = '20'; await size.onchange();
+  params = new URL(app.run('batchRequests.at(-1)'), 'http://factory.test').searchParams;
+  assert.equal(params.get('pageSize'), '20'); assert.equal(params.get('page'),'1');
+  assert.equal(container.children[0].children[0].children[1].children.length,20);
+  app.run('downloadReportWorkbook = (name, sheets) => { exportedRows = sheets[0][1].length - 1; }');
+  await app.nodes['export-production'].onclick();
+  assert.equal(app.run('exportedRows'),125);
+  params = new URL(app.run('batchRequests.at(-1)'), 'http://factory.test').searchParams;
+  assert.equal(params.get('page'),'2'); assert.equal(params.get('pageSize'),'100');
+  assert.equal(params.get('search'),'SKU001'); assert.equal(params.get('line'),'B');
+});
+
+test('transport filters retain independent vehicle and driver searches and active state', async () => {
+  const app = await setup('', '/master-data/transport'); await app.run('factoryTransport.load()');
+  const search = app.nodes['transport-search'], status = app.nodes['transport-status-filter'];
+  search.value = 'xe lanh'; search.oninput();
+  assert.match(app.nodes['factory-transport-tables'].textContent, /59C-888/);
+  assert.doesNotMatch(app.nodes['factory-transport-tables'].textContent, /59C-123/);
+  app.nodes['transport-tab-drivers'].onclick();
+  search.value = 'TAI XE BA'; search.oninput();
+  assert.match(app.nodes['factory-transport-tables'].textContent, /TX01/);
+  status.value = 'false'; status.onchange();
+  assert.doesNotMatch(app.nodes['factory-transport-tables'].textContent, /TX01/);
+  app.nodes['clear-transport-filters'].onclick();
+  assert.match(app.nodes['factory-transport-tables'].textContent, /OLD/);
+  app.nodes['transport-tab-vehicles'].onclick();
+  assert.equal(search.value, 'xe lanh');
+  assert.match(app.nodes['factory-transport-tables'].textContent, /59C-888/);
+});
+
+test('standards filters search codes and names, sort numerically and clear independently', async () => {
+  const app = await setup('', '/master-data');
+  app.run(`standards = {lines: [{code:'L10',name:'Line mười'},{code:'L2',name:'Line hai'}], lineRules: [],
+    packagingSpecs: [{sku:'SKU002',productId:'p2',productName:'Sữa tươi',unitsPerCarton:12},
+      {sku:'SKU010',productId:'p10',productName:'Bánh',unitsPerCarton:24}]}; renderStandardsDialog();`);
+  app.nodes['lines-search'].value = 'MUOI'; app.nodes['lines-search'].oninput();
+  assert.match(app.nodes['line-rules-summary'].textContent, /L10/);
+  assert.doesNotMatch(app.nodes['line-rules-summary'].textContent, /L2/);
+  app.nodes['standards-tab-packaging'].onclick();
+  assert.equal(app.nodes['lines-filters'].hidden, true);
+  assert.equal(app.nodes['packaging-filters'].hidden, false);
+  app.nodes['packaging-search'].value = 'sua'; app.nodes['packaging-search'].oninput();
+  assert.match(app.nodes['packaging-specs-table'].textContent, /SKU002/);
+  assert.doesNotMatch(app.nodes['packaging-specs-table'].textContent, /SKU010/);
+  app.nodes['clear-packaging-filters'].onclick();
+  assert.match(app.nodes['packaging-specs-table'].textContent, /SKU010/);
+  assert.equal(app.nodes['lines-search'].value, 'MUOI');
+});
+
+test('inspection search filters CID without hiding quarantined disposition or altering carton search', async () => {
+  const app = await setup(); await app.run(`openBatch('${batchId}')`);
+  app.context.inspection = JSON.stringify([
+    {CartonCode:'CID-DAMAGED',Disposition:'Damaged',Reason:'Móp',QuarantineLocation:'Q1'},
+    {CartonCode:'CID-MISSING',Disposition:'Missing',Reason:'Thiếu'}]);
+  app.run('batchView.pallets[0].pallet.receiptInspectionJson = inspection; renderBatch()');
+  app.nodes['batch-tab-inspection'].onclick();
+  app.nodes['inspection-search'].value = 'cid-damaged';
+  app.nodes['inspection-filter'].onsubmit({preventDefault() {}});
+  assert.match(app.nodes['inspection-results'].textContent, /CID-DAMAGED.*Hỏng · cách ly/);
+  assert.doesNotMatch(app.nodes['inspection-results'].textContent, /CID-MISSING/);
+  assert.equal(app.nodes['mapping-search'].value, '');
+  app.nodes['inspection-reset'].onclick();
+  assert.match(app.nodes['inspection-results'].textContent, /CID-MISSING/);
 });

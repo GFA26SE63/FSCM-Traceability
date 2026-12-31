@@ -5,15 +5,15 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Nhà máy · FSCM Traceability</title>
     <link rel="icon" href="/fscm-logo.png" />
-    <link rel="stylesheet" href="/app.css?v=factory-8" />
+    <link rel="stylesheet" href="/app.css?v=warehouse-ui-1" />
     <link rel="stylesheet" href="/schedules.css?v=factory-7" />
-    <link rel="stylesheet" href="/portal.css?v=factory-7" />
+    <link rel="stylesheet" href="/portal.css?v=warehouse-ui-2" />
     <script src="/report-workbook.js" defer></script>
-    <script src="/reports.js?v=factory-7" defer></script>
-    <script src="/transport.js?v=portal-layout-2" defer></script>
+    <script src="/reports.js?v=warehouse-ui-1" defer></script>
+    <script src="/transport.js?v=warehouse-ui-1" defer></script>
     <script src="/schedules.js?v=3" defer></script>
     <script src="/production.js?v=3" defer></script>
-    <script src="/app.js?v=factory-7" defer></script>
+    <script src="/app.js?v=warehouse-ui-1" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Đến nội dung chính</a>
@@ -83,7 +83,7 @@
       <div id="workspace" hidden>
         <div id="standards-status" role="status" hidden></div>
         <div class="portal-page-header"><h1 id="factory-page-title">Lô đã sản xuất</h1></div>
-        <section id="production" class="panel workflow-section">
+        <section id="production" class="panel workflow-section"><div id="production-filters" class="filter-box"><h2>Bộ lọc nâng cao</h2><div class="filter-grid"><label class="filter-search">Tìm kiếm<input id="production-search" type="search" placeholder="Mã lô, SKU hoặc tên sản phẩm…" autocomplete="off" /></label><label>Line sản xuất<select id="production-line-filter"><option value="">Tất cả line</option></select></label><label>Sắp xếp<select id="production-sort"><option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option></select></label><button id="clear-production-filters" type="button"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg> Xóa lọc</button></div></div><section class="list-box">
           <div class="section-title">
             <h2>Lịch sử cấp mã</h2>
             <div class="row-actions">
@@ -92,7 +92,7 @@
               <button type="button" id="start-manual-production" class="primary">Tạo lô thủ công</button>
             </div>
           </div>
-          <div id="production-history"></div>
+          <div id="production-history"></div></section>
         </section>
         <dialog id="schedule-production-dialog" aria-labelledby="production-title">
           <div class="dialog-header">
@@ -306,7 +306,7 @@
           </div>
 
           <!-- View 3: Danh sách lô sản xuất (Batch list) -->
-          <div id="view-batch-list" class="issuance-view" hidden>
+          <div id="view-batch-list" class="issuance-view" hidden><div id="batch-list-filters" class="filter-box"><h2>Bộ lọc nâng cao</h2><div class="filter-grid"><label class="filter-search">Tìm kiếm<input id="batch-list-search" type="search" placeholder="Mã lô, SKU hoặc tên sản phẩm…" autocomplete="off" /></label><label>Line sản xuất<select id="batch-list-line-filter"><option value="">Tất cả line</option></select></label><label>Sắp xếp<select id="batch-list-sort"><option value="newest">Mới nhất</option><option value="oldest">Cũ nhất</option></select></label><button id="clear-batch-list-filters" type="button"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg> Xóa lọc</button></div></div>
             <section class="list-box">
               <div class="section-title"><h2>Danh sách lô sản xuất gần đây</h2><div class="row-actions"><button id="refresh-recent-batches" type="button">Tải lại</button><button type="button" class="factory-export" id="export-batches" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button></div></div>
               <div id="batches" class="table-wrap"></div>
@@ -318,10 +318,10 @@
             <div>
               <h2>Sản xuất bù hàng</h2>
             </div>
-            <button type="button" id="btn-refresh-replenishments" class="btn-sm">Tải lại</button><button type="button" class="factory-export" id="export-replenishments" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button>
+            <div class="row-actions"><button type="button" id="btn-refresh-replenishments">Tải lại</button><button type="button" class="factory-export" id="export-replenishments" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button>
           </div>
 
-          <div id="replenishments-table" class="table-wrap"></div>
+          </div><div id="replenishments-table" class="table-wrap"></div>
         </section>
         <dialog id="batch-dialog" aria-labelledby="batch-title">
           <div class="dialog-header">
@@ -333,20 +333,23 @@
           </div>
           <p id="batch-notice" role="status" aria-live="polite"></p>
           <section id="batch-detail"></section>
-          <section class="mapping-section">
-            <h3>Danh sách carton và serial sản phẩm</h3>
+          <div class="issuance-subtabs" role="tablist" aria-label="Chi tiết lô">
+            <button id="batch-tab-cartons" class="subtab-btn active" type="button" role="tab" aria-selected="true" aria-controls="batch-cartons">Danh sách carton và serial sản phẩm</button>
+            <button id="batch-tab-inspection" class="subtab-btn" type="button" role="tab" aria-selected="false" aria-controls="batch-inspection">Kết quả kiểm đếm tại kho</button>
+          </div>
+          <section id="batch-cartons" class="mapping-section" role="tabpanel" aria-labelledby="batch-tab-cartons">
+            <div class="section-title"><h3>Danh sách carton và serial sản phẩm</h3><a id="batch-carton-labels" class="button" target="_blank" rel="noopener">In QR lô và thùng carton</a></div>
             <form id="mapping-filter" class="mapping-filter">
-              <label
-                >Tìm mã / SKU<input
-                  id="mapping-search"
-                  placeholder="Mã carton / serial / SKU"
-                  autocomplete="off" /></label
-              ><button>Lọc danh sách</button
-              ><button type="button" id="mapping-reset">Bỏ lọc</button>
+              <label>Tìm theo carton ID<input id="mapping-search" placeholder="Nhập mã thùng carton (CID)…" autocomplete="off" /></label>
+              <button type="submit">Tìm kiếm</button><button type="button" id="mapping-reset"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg> Xóa lọc</button>
             </form>
-            <p id="mapping-scope" class="muted"></p>
-            <div id="mapping-results"></div>
-            <div id="mapping-pager" class="mapping-pager"></div>
+            <p id="mapping-scope" class="muted"></p><div id="mapping-results"></div>
+            <nav id="mapping-pager" class="mapping-pager" aria-label="Phân trang carton"></nav>
+          </section>
+          <section id="batch-inspection" class="mapping-section" role="tabpanel" aria-labelledby="batch-tab-inspection" hidden>
+            <form id="inspection-filter" class="mapping-filter"><label>Tìm theo carton ID<input id="inspection-search" type="search" placeholder="Nhập mã thùng carton (CID)…" autocomplete="off" /></label>
+              <button type="submit">Tìm kiếm</button><button id="inspection-reset" type="button"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg> Xóa lọc</button></form>
+            <div id="inspection-results"></div><div id="inspection-supplements"></div>
           </section>
         </dialog>
         <dialog
@@ -439,7 +442,7 @@
               <div class="row-actions"><button id="sku-sync-save" class="primary" disabled>Lưu lịch đồng bộ</button></div>
               <small id="sku-sync-times-hint" hidden></small>
             </form>
-            <p id="sku-sync-status" class="muted" role="status"></p>
+            <p id="sku-sync-status" class="sync-status-highlight" role="status"></p>
             <button type="button" id="open-sku-sync-history">Xem lịch sử đồng bộ</button>
             <dialog id="sku-sync-history" class="dispatch-dialog" aria-labelledby="sku-sync-history-title">
               <div class="dialog-header">
@@ -466,7 +469,7 @@
             <button type="button" id="transport-tab-vehicles" class="subtab-btn active" aria-pressed="true">Xe</button>
             <button type="button" id="transport-tab-drivers" class="subtab-btn" aria-pressed="false">Tài xế</button>
           </div>
-          <section id="factory-transport" class="list-box">
+          <div id="transport-filters" class="filter-box"><h2>Bộ lọc nâng cao</h2><div class="filter-grid"><label class="filter-search">Tìm kiếm<input id="transport-search" type="search" placeholder="Biển số, loại xe, mã, tên hoặc số điện thoại…" autocomplete="off" /></label><label>Trạng thái<select id="transport-status-filter"><option value="">Tất cả trạng thái</option><option value="true">Hoạt động</option><option value="false">Ngừng sử dụng</option></select></label><label>Sắp xếp<select id="transport-sort"><option value="asc">Tăng dần</option><option value="desc">Giảm dần</option></select></label><button id="clear-transport-filters" type="button"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg> Xóa lọc</button></div></div><section id="factory-transport" class="list-box">
             <div class="section-title">
               <h2 id="factory-transport-list-title">Danh sách xe</h2>
               <div class="row-actions">
@@ -484,13 +487,13 @@
             <button id="standards-tab-lines" type="button" class="subtab-btn active" aria-pressed="true">Line sản xuất</button>
             <button id="standards-tab-packaging" type="button" class="subtab-btn" aria-pressed="false">Quy chuẩn đóng gói theo SKU</button>
           </div>
-          <section id="standards-lines" class="list-box">
+          <div id="lines-filters" class="filter-box"><h2>Bộ lọc nâng cao</h2><div class="filter-grid"><label class="filter-search">Tìm kiếm<input id="lines-search" type="search" placeholder="Mã line, tên line hoặc SKU…" autocomplete="off" /></label><label>Sắp xếp<select id="lines-sort"><option value="asc">Mã tăng dần</option><option value="desc">Mã giảm dần</option></select></label><button id="clear-lines-filters" type="button"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg> Xóa lọc</button></div></div><section id="standards-lines" class="list-box">
             <div class="section-title"><h2>Danh sách line sản xuất</h2><div class="row-actions">
               <button id="refresh-lines" type="button">Tải lại</button><button type="button" class="factory-export" id="export-lines" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button><button id="add-production-line" type="button" class="primary">Thêm line</button>
             </div></div>
             <div id="line-rules-summary"></div>
           </section>
-          <section id="standards-packaging" class="list-box" hidden>
+          <div id="packaging-filters" class="filter-box" hidden><h2>Bộ lọc nâng cao</h2><div class="filter-grid"><label class="filter-search">Tìm kiếm<input id="packaging-search" type="search" placeholder="Mã SKU hoặc tên sản phẩm…" autocomplete="off" /></label><label>Sắp xếp<select id="packaging-sort"><option value="asc">Mã tăng dần</option><option value="desc">Mã giảm dần</option></select></label><button id="clear-packaging-filters" type="button"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg> Xóa lọc</button></div></div><section id="standards-packaging" class="list-box" hidden>
             <div class="section-title"><h2>Danh sách quy chuẩn đóng gói</h2><div class="row-actions">
               <button id="refresh-packaging" type="button">Tải lại</button><button type="button" class="factory-export" id="export-packaging" disabled><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/portal-icons.svg?v=3#icon-download"></use></svg> Xuất Excel</button><button id="add-packaging" type="button" class="primary">Thêm quy chuẩn</button>
             </div></div>

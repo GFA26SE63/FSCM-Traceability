@@ -181,6 +181,9 @@ public sealed class Program
         admin.MapGet("/production-schedules/calendar", (DateOnly month, ProductionService service, CancellationToken ct) =>
             service.SchedulesAsync("month", month, ct));
         admin.MapGet("/batches", (ProductionService service, CancellationToken ct) => service.ListAsync(ct)).WithMetadata(offline);
+        admin.MapGet("/batches/paged", (ProductionService service, CancellationToken ct,
+            int page = 1, int pageSize = 10, string? search = null, string? line = null, bool oldestFirst = false) =>
+            service.ListPageAsync(page, pageSize, search, line, oldestFirst, ct)).WithMetadata(offline);
         admin.MapGet("/batches/{id:guid}", (Guid id, ProductionService service, CancellationToken ct) => service.DetailAsync(id, ct)).WithMetadata(offline);
         admin.MapGet("/batches/{id:guid}/mapping", (Guid id, ProductionService service, CancellationToken ct,
             string level = "cartons", string? pallet = null, string? carton = null, string? search = null, int page = 1, int pageSize = 50) =>
@@ -208,6 +211,7 @@ public sealed class Program
             Results.Content(FactoryLabels.Batch(await service.BatchLabelsAsync(id, cartons, ct)), "text/html; charset=utf-8")).WithMetadata(offline);
         admin.MapGet("/pallets/{code}/manifest", (string code, ProductionService service, CancellationToken ct) => service.ManifestAsync(code, ct));
         admin.MapGet("/pallets/{code}/labels", async (string code, ProductionService service, CancellationToken ct) => Results.Content(FactoryLabels.Pallet(await service.ManifestAsync(code, ct)), "text/html; charset=utf-8")).WithMetadata(offline);
+        admin.MapGet("/cartons/{code}/labels", async (string code, ProductionService service, CancellationToken ct) => Results.Content(FactoryLabels.Carton(await service.TraceAsync(code, ct)), "text/html; charset=utf-8")).WithMetadata(offline);
         admin.MapGet("/cartons/{code}/unit-labels", async (string code, ProductionService service, CancellationToken ct) => Results.Content(FactoryLabels.Units(await service.TraceAsync(code, ct)), "text/html; charset=utf-8")).WithMetadata(offline);
         admin.MapGet("/trace", (string code, ProductionService service, CancellationToken ct) => service.TraceAsync(code, ct));
         var integration = app.MapGroup("/api/integration").AddEndpointFilter(async (context, next) => {

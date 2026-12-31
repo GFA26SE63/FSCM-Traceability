@@ -42,6 +42,13 @@ public static class FactoryLabels
         }
         return html.Append("</html>").ToString();
     }
+    public static string Carton(SourceTrace trace)
+    {
+        if (trace.Carton is null) throw FactoryException.Validation("Chọn một carton để in QR.");
+        var html = new StringBuilder(Start);
+        Label(html, trace.Carton.Code, $"CARTON · {trace.Batch.UnitsPerCarton} sản phẩm", trace.Sku, trace.Batch);
+        return html.Append("</html>").ToString();
+    }
     public static string Units(SourceTrace trace)
     {
         if (trace.Carton is null) throw FactoryException.Validation("Chọn một carton để in serial.");

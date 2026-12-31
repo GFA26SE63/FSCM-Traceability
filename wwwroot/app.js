@@ -14,12 +14,12 @@ const pageTitles = {
 const masterPages = ['master-data', 'master-transport', 'master-sync'];
 let batches = [], warehouses = [], catalogProducts = [], standards = { packagingSpecs: [], lineRules: [], lines: [] }, editingRuleLine = 'A', ruleDraftIds = new Set(), skuPickerTarget = 'production', selected = '', busy = false, operation = null, batchView = null;
 let readyCartons = [], dispatchQuantities = new Map(), dispatchNotes = [], dispatchOperation;
-const DISPATCH_PAGE_SIZE = 10;
+let dispatchPageSize = 10;
 let dispatchPage = 1, dispatchTotal = 0, dispatchRequest = 0;
 let dispatchDetailRequest = 0, traceRequest = 0, standardsRequest = 0;
 let standardsReady = false;
 let currentIssuanceSubtab = 'ready-pallets';
-let mapping = { level: 'cartons', pallet: '', carton: '', search: '', page: 1, pageSize: 50 };
+let mapping = { level: 'cartons', pallet: '', carton: '', search: '', page: 1, pageSize: 10 };
 const status = { Packed: 'Sẵn sàng xuất', Dispatched: 'Đã xuất nhà máy', Received: 'Đã có kết quả nhận' };
 const dispatchStatusMap = {
   Dispatched: { text: 'Đang vận chuyển', badge: 'badge-warning' },
@@ -351,37 +351,140 @@ function renderPagedList(container, headers, rows, settings) {
   const list = lists[container.id];
   if (list) bindListExport(...list, headers.slice(0, -1), rows.map(row =>
     row.slice(0, -1).map(value => value instanceof Node ? value.textContent : value)));
-  const last = Math.max(1, Math.ceil(rows.length / settings.size));
-  settings.page = Math.min(settings.page, last);
+
+  settings.page = Math.max(1, Math.min(settings.page, Math.ceil(rows.length / settings.size) || 1));
   const start = (settings.page - 1) * settings.size;
+  const refreshList = () => renderPagedList(container, headers, rows, settings);
+  container.replaceChildren(table(headers, rows.slice(start, start + settings.size)),
+    factoryPager(settings.page, settings.size, rows.length,
+      value => { settings.page = value; refreshList(); },
+      value => { settings.size = value; settings.page = 1; refreshList(); }));
+}
+function factoryPager(page, pageSize, total, onPage, onSize) {
+  const last = Math.max(1, Math.ceil(total / pageSize));
   const pager = el('nav', null, 'factory-pager');
   pager.setAttribute('aria-label', 'Phân trang dữ liệu');
-  pager.append(el('span', `Hiển thị ${rows.length ? start + 1 : 0}–${Math.min(rows.length, start + settings.size)} / ${rows.length}`));
+  const start = (page - 1) * pageSize;
+  const summary = el('span', `Hiển thị ${total ? start + 1 : 0}–${Math.min(total, start + pageSize)} / ${total}`);
+  summary.setAttribute('aria-live', 'polite');
+  pager.append(summary);
   const size = el('select');
   size.setAttribute('aria-label', 'Số dòng mỗi trang');
   size.append(...[10, 20, 50].map(value => new Option(value + ' / trang', value)));
-  size.value = settings.size;
-  const refreshList = () => renderPagedList(container, headers, rows, settings);
-  size.onchange = () => { settings.size = Number(size.value); settings.page = 1; refreshList(); };
+  size.value = String(pageSize);
+  size.onchange = () => run(() => onSize(Number(size.value)));
   pager.append(size);
-  const step = (label, target, selected = false) => {
-    const control = el('button', label, selected ? 'current' : null);
-    control.type = 'button';
-    control.disabled = selected || target < 1 || target > last;
-    if (selected) control.setAttribute('aria-current', 'page');
-    control.onclick = () => { settings.page = target; refreshList(); };
+  const step = (label, target, current = false) => {
+    const control = el('button', label, current ? 'current' : null);
+    control.type = 'button'; control.disabled = current || target < 1 || target > last;
+    if (current) control.setAttribute('aria-current', 'page');
+    control.onclick = () => run(() => onPage(target));
     pager.append(control);
   };
-  step('Trước', settings.page - 1);
-  const pages = [...new Set([1, last, settings.page - 2, settings.page - 1, settings.page, settings.page + 1, settings.page + 2])]
+  step('Trước', page - 1);
+  const pages = [...new Set([1, last, page - 2, page - 1, page, page + 1, page + 2])]
     .filter(value => value >= 1 && value <= last).sort((a, b) => a - b);
   pages.forEach((value, index) => {
     if (index && value - pages[index - 1] > 1) pager.append(el('span', '…'));
-    step(String(value), value, value === settings.page);
+    step(String(value), value, value === page);
   });
-  step('Sau', settings.page + 1);
-  container.replaceChildren(table(headers, rows.slice(start, start + settings.size)), pager);
+  step('Sau', page + 1);
+  return pager;
 }
+function mountFactoryPager(container, ...args) {
+  const pager = factoryPager(...args);
+  container.className = 'factory-pager';
+  container.hidden = false;
+  container.replaceChildren(...pager.children);
+}
+function foldSearch(value) {
+  return String(value ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+}
+const batchListPaging = { production: {page: 1, size: 10}, 'batch-list': {page: 1, size: 10} };
+let batchListTotal = 0, batchListRequest = 0;
+function batchListPrefix() { return page === 'production' ? 'production' : 'batch-list'; }
+function batchListParams(pageNumber, pageSize) {
+  const prefix = batchListPrefix(), params = new URLSearchParams({page: String(pageNumber), pageSize: String(pageSize)});
+  const query = $(prefix + '-search').value.trim(), line = $(prefix + '-line-filter').value;
+  if (query) params.set('search', query);
+  if (line) params.set('line', line);
+  if ($(prefix + '-sort').value === 'oldest') params.set('oldestFirst', 'true');
+  return params;
+}
+async function loadBatchList() {
+  const request = ++batchListRequest, prefix = batchListPrefix(), settings = batchListPaging[prefix];
+  const params = batchListParams(settings.page, settings.size);
+  const container = $(prefix === 'production' ? 'production-history' : 'batches');
+  try {
+    const result = await api('/api/batches/paged?' + params);
+    if (request !== batchListRequest) return;
+    batches = result.items; batchListTotal = result.totalCount; settings.page = result.page;
+    const filter = $(prefix + '-line-filter'), previous = filter.value;
+    filter.replaceChildren(new Option('Tất cả line', ''), ...result.lines.map(line => new Option(line, line)));
+    filter.value = result.lines.includes(previous) ? previous : '';
+    renderBatchLists();
+    const control = $('export-' + (prefix === 'production' ? 'production' : 'batches'));
+    control.disabled = !batchListTotal;
+    control.onclick = () => run(async () => {
+      const all = [], exportParams = new URLSearchParams(params); exportParams.set('pageSize', '100');
+      for (let index = 1; all.length < result.totalCount; index++) {
+        exportParams.set('page', String(index));
+        const current = await api('/api/batches/paged?' + exportParams);
+        if (current.page !== index || !current.items.length) throw new Error('Không tải đủ danh sách lô.');
+        all.push(...current.items);
+      }
+      downloadReportWorkbook('Lô đã sản xuất.xlsx', [['Lô đã sản xuất', [
+        ['Mã lô', 'SKU', 'Line', 'Ngày sản xuất', 'Hạn sử dụng', 'Số thùng', 'Số sản phẩm', 'Thùng bổ sung'],
+        ...all.map(({batch, sku, cartonCount, unitCount}) => [batch.code, sku, batch.productionLine,
+          date(batch.productionDate), date(batch.expirationDate), cartonCount, unitCount, batch.supplementalCartonCount ?? 0])
+      ]]]);
+    });
+  } catch (error) {
+    if (request !== batchListRequest) return;
+    container.replaceChildren(el('p', 'Không tải được danh sách lô. ' + error.message, 'error'));
+    $('export-' + (prefix === 'production' ? 'production' : 'batches')).disabled = true;
+  }
+}
+function renderBatchLists() {
+  const prefix = batchListPrefix(), settings = batchListPaging[prefix];
+  const headers = page === 'production' ? ['Mã lô', 'SKU / line', 'Ngày sản xuất', 'Thực tế', 'Bổ sung', 'Thao tác']
+    : ['Batch', 'SKU / line', 'NSX / HSD', 'Thùng / sản phẩm', 'Thao tác'];
+  const rows = batches.map(({batch, sku, cartonCount, unitCount}) => page === 'production'
+    ? [code(batch.code), sku + ' · ' + batch.productionLine, date(batch.productionDate), cartonCount + ' thùng',
+        batch.supplementalCartonCount ? batch.supplementalCartonCount + ' · ' + supplementReasons[batch.supplementReason] : '—', batchActions(batch)]
+    : [code(batch.code), sku + ' · ' + batch.productionLine, date(batch.productionDate) + ' / ' + date(batch.expirationDate),
+        cartonCount + ' / ' + unitCount, batchActions(batch)]);
+  $(prefix === 'production' ? 'production-history' : 'batches').replaceChildren(table(headers, rows),
+    factoryPager(settings.page, settings.size, batchListTotal,
+      value => { settings.page = value; return loadBatchList(); },
+      value => { settings.size = value; settings.page = 1; return loadBatchList(); }));
+}
+
+for (const prefix of ['production', 'batch-list', 'lines', 'packaging']) {
+  const render = () => {
+    const paging = batchListPaging[prefix] || (prefix === 'lines' ? linePaging : packagingPaging);
+    paging.page = 1;
+    if (batchListPaging[prefix]) return loadBatchList(); else renderStandardsDialog();
+  };
+  for (const suffix of (batchListPaging[prefix] ? ['search', 'sort', 'line-filter'] : ['search', 'sort'])) {
+    const control = $(prefix + '-' + suffix);
+    if (control) control[suffix === 'search' ? 'oninput' : 'onchange'] = render;
+  }
+  const clear = $('clear-' + prefix + '-filters');
+  if (clear) clear.onclick = () => {
+    $(prefix + '-search').value = '';
+    $(prefix + '-sort').value = batchListPaging[prefix] ? 'newest' : 'asc';
+    if (batchListPaging[prefix]) $(prefix + '-line-filter').value = '';
+    return render();
+  };
+}
+function filteredStandards(items, prefix, text) {
+  const query = foldSearch($(prefix + '-search').value.trim());
+  const direction = $(prefix + '-sort').value === 'desc' ? -1 : 1;
+  return items.filter(item => foldSearch(text(item)).includes(query))
+    .slice().sort((a, b) => direction * text(a).localeCompare(text(b), 'vi', {numeric: true}));
+}
+
 function code(value) { return el('code', value); }
 function date(value) { if (!value) return '—'; const parts = value.slice(0, 10).split('-'); return parts.reverse().join('/'); }
 function datetime(value) {
@@ -461,23 +564,7 @@ function renderReplenishments(items) {
 }
 
 async function refresh(loadIssuance = true) {
-  batches = await api('/api/batches');
-  if (page === 'production' || page === 'issuance') {
-    bindListExport(page === 'production' ? 'production' : 'batches', 'Lô đã sản xuất',
-      ['Mã lô', 'SKU', 'Line', 'Ngày sản xuất', 'Hạn sử dụng', 'Số thùng', 'Số sản phẩm', 'Thùng bổ sung'],
-      batches.map(({ batch, sku, cartonCount, unitCount }) => [batch.code, sku, batch.productionLine, date(batch.productionDate), date(batch.expirationDate), cartonCount, unitCount, batch.supplementalCartonCount ?? 0]));
-  }
-  if (page === 'production') {
-    $('production-history').replaceChildren(table(['Mã lô', 'SKU / line', 'Ngày sản xuất', 'Thực tế', 'Bổ sung', 'Thao tác'],
-      batches.map(({ batch, sku, cartonCount }) => [
-        code(batch.code), sku + ' · ' + batch.productionLine, date(batch.productionDate), cartonCount + ' thùng',
-        batch.supplementalCartonCount ? batch.supplementalCartonCount + ' · ' + supplementReasons[batch.supplementReason] : '—',
-        batchActions(batch)
-      ])));
-  }
-  if ($('batches') && page === 'issuance') {
-    $('batches').replaceChildren(table(['Batch', 'SKU / line', 'NSX / HSD', 'Thùng / sản phẩm', 'Thao tác'], batches.map(b => [code(b.batch.code), b.sku + ' · ' + b.batch.productionLine, date(b.batch.productionDate) + ' / ' + date(b.batch.expirationDate), `${b.cartonCount} / ${b.unitCount}`, batchActions(b.batch)])));
-  }
+  await loadBatchList();
   if (selected && $('batch-dialog') && $('batch-dialog').open) await openBatch(selected, false);
   if (page === 'issuance' && loadIssuance) {
     try { await loadReadyCartons(); } catch {}
@@ -553,7 +640,7 @@ async function loadDispatchNotes(page = dispatchPage) {
   const request = ++dispatchRequest;
   const search = $('dispatch-notes-search').value.trim();
   const status = $('dispatch-notes-status').value;
-  const params = new URLSearchParams({ page: String(page), pageSize: String(DISPATCH_PAGE_SIZE) });
+  const params = new URLSearchParams({ page: String(page), pageSize: String(dispatchPageSize) });
   if (search) params.set('search', search);
   if (status) params.set('status', status);
   if ($('dispatch-notes-sort').value === 'oldest') params.set('oldestFirst', 'true');
@@ -611,16 +698,9 @@ function renderDispatchNotes() {
       actions
     ];
   })));
-  const pages = Math.max(1, Math.ceil(dispatchTotal / DISPATCH_PAGE_SIZE));
-  const summary = el('span', `${dispatchTotal} phiếu · Trang ${dispatchPage}/${pages}`);
-  summary.setAttribute('aria-live', 'polite');
-  const controls = el('div', null, 'pager-buttons');
-  const previous = button('Trang trước', () => loadDispatchNotes(dispatchPage - 1), 'btn-sm');
-  const next = button('Trang sau', () => loadDispatchNotes(dispatchPage + 1), 'btn-sm');
-  previous.disabled = dispatchPage <= 1;
-  next.disabled = dispatchPage >= pages;
-  controls.append(previous, next);
-  $('dispatch-notes-pager').replaceChildren(summary, controls);
+  mountFactoryPager($('dispatch-notes-pager'), dispatchPage, dispatchPageSize, dispatchTotal,
+    value => loadDispatchNotes(value),
+    value => { dispatchPageSize = value; return loadDispatchNotes(1); });
 }
 
 function dispatchDetailButton(id, text = 'Xem chi tiết') {
@@ -862,7 +942,8 @@ function saveBatchView() {
 }
 async function openBatch(id, reset = true) {
   const changed = id !== selected;
-  if (reset || changed) mapping = { level: 'cartons', pallet: '', carton: '', search: '', page: 1, pageSize: 50 };
+  if (reset || changed) mapping = { level: 'cartons', pallet: '', carton: '', search: '', page: 1, pageSize: 10 };
+  if (reset || changed) { setBatchDetailTab('cartons'); $('inspection-search').value = ''; inspectionPaging.page = 1; }
   selected = id; batchView = null;
   $('batch-title').textContent = 'Đang tải chi tiết lô…'; $('batch-detail').replaceChildren(); $('mapping-results').replaceChildren();
   if (!$('batch-dialog').open) $('batch-dialog').showModal();
@@ -885,21 +966,41 @@ function renderBatch() {
   }
   if (view.batch.offlineSkuSyncedAt)
     info.append(detail('Danh mục SKU dùng khi tạo lô', 'Bản đồng bộ lúc ' + datetime(view.batch.offlineSkuSyncedAt)));
-  const labels = el('div', null, 'row-actions label-actions');
-  labels.append(link('In QR lô và thùng carton', batchLabelUrl(view.batch.id)));
-  section.replaceChildren(info, labels);
-  const inspectionRows = view.pallets.flatMap(({ pallet }) => {
-    if (!pallet.receiptInspectionJson) return [];
-    try { return JSON.parse(pallet.receiptInspectionJson).map(c => [code(c.CartonCode),
-      ({ Accepted: 'Đạt', Damaged: 'Hỏng · cách ly', Missing: 'Thiếu' })[c.Disposition], c.Reason || '—', c.QuarantineLocation || '—']); }
-    catch { return [['Biên bản không đọc được', '', '', '']]; }
-  });
-  if (inspectionRows.length) {
-    section.append(el('h3', 'Kết quả kiểm đếm tại kho'), table(['CID', 'Kết quả', 'Lý do', 'Vị trí cách ly'], inspectionRows));
-  }
-  appendReceiptSupplements(section, view.pallets);
+  section.replaceChildren(info);
+  $('batch-carton-labels').href = batchLabelUrl(view.batch.id);
+  renderInspection();
   $('mapping-search').value = mapping.search;
 }
+
+const inspectionPaging = { page: 1, size: 10 };
+function renderInspection() {
+  if (!batchView) return;
+  const query = foldSearch($('inspection-search').value.trim());
+  const rows = batchView.pallets.flatMap(({pallet}) => {
+    if (!pallet.receiptInspectionJson) return [];
+    try { return JSON.parse(pallet.receiptInspectionJson)
+      .filter(item => foldSearch(item.CartonCode).includes(query))
+      .map(item => [code(item.CartonCode),
+        ({Accepted: 'Đạt', Damaged: 'Hỏng · cách ly', Missing: 'Thiếu'})[item.Disposition] || item.Disposition,
+        item.Reason || '—', item.QuarantineLocation || '—']); }
+    catch { return [['Biên bản không đọc được', '', '', '']]; }
+  });
+  renderPagedList($('inspection-results'), ['CID', 'Kết quả', 'Lý do', 'Vị trí cách ly'], rows, inspectionPaging);
+  const supplements = $('inspection-supplements'); supplements.replaceChildren();
+  appendReceiptSupplements(supplements, batchView.pallets);
+}
+function setBatchDetailTab(tab) {
+  for (const name of ['cartons', 'inspection']) {
+    const active = name === tab, control = $('batch-tab-' + name);
+    control.classList.toggle('active', active);
+    control.setAttribute('aria-selected', String(active));
+    $('batch-' + name).hidden = !active;
+  }
+}
+$('batch-tab-cartons').onclick = () => setBatchDetailTab('cartons');
+$('batch-tab-inspection').onclick = () => setBatchDetailTab('inspection');
+$('inspection-filter').onsubmit = event => { event.preventDefault(); inspectionPaging.page = 1; renderInspection(); };
+$('inspection-reset').onclick = () => { $('inspection-search').value = ''; inspectionPaging.page = 1; renderInspection(); };
 async function chooseMapping(pallet = mapping.pallet) {
   mapping = { ...mapping, level: 'cartons', pallet, carton: '', search: '', page: 1 };
   if ($('mapping-search')) $('mapping-search').value = '';
@@ -935,17 +1036,16 @@ async function loadMapping() {
   const lastPage = Math.max(1, Math.ceil(result.totalCount / result.pageSize));
   if (result.page > lastPage) { mapping.page = lastPage; return loadMapping(); }
   $('mapping-scope').textContent = [batchView.batch.code, mapping.pallet].filter(Boolean).join(' → ');
-  $('mapping-results').replaceChildren(table(['Carton', 'Serial sản phẩm', 'QR'], result.items.map(row => {
-    const actions = el('div', null, 'row-actions'); actions.append(link('In QR sản phẩm', '/api/cartons/' + encodeURIComponent(row.cartonCode) + '/unit-labels'));
-    const carton = el('div', null, 'row-actions');
-    carton.append(code(row.cartonCode));
+  $('mapping-results').replaceChildren(table(['STT', 'Mã thùng', 'In QR'], result.items.map((row, index) => {
+    const carton = el('div', null, 'row-actions'); carton.append(code(row.cartonCode));
     if (row.isSupplemental) carton.append(el('span', 'Bổ sung', 'pill'));
-    return [carton, button(`Hiện các serial (${row.unitsInCarton})`, () => openSerials('', row.cartonCode)), actions];
+    return [(result.page - 1) * result.pageSize + index + 1, carton,
+      link('In QR', '/api/cartons/' + encodeURIComponent(row.cartonCode) + '/labels')];
   })));
-  const pages = Math.max(1, Math.ceil(result.totalCount / result.pageSize)), summary = el('span', `${result.totalCount} carton · Trang ${result.page}/${pages}`), controls = el('div', null, 'pager-buttons');
-  const previous = button('Trang trước', async () => { mapping.page--; await loadMapping(); }); previous.disabled = result.page <= 1;
-  const next = button('Trang sau', async () => { mapping.page++; await loadMapping(); }); next.disabled = result.page >= pages;
-  controls.append(previous, next); $('mapping-pager').replaceChildren(summary, controls); saveBatchView();
+  mountFactoryPager($('mapping-pager'), result.page, result.pageSize, result.totalCount,
+    value => { mapping.page = value; return loadMapping(); },
+    value => { mapping.pageSize = value; mapping.page = 1; return loadMapping(); });
+  saveBatchView();
 }
 async function restoreBatchView() {
   const params = new URLSearchParams(location.hash.slice(1)), id = params.get('batch');
@@ -1206,7 +1306,7 @@ function deleteCatalogAction({ path, title, message, reload, success, details = 
 }
 function renderStandardsDialog() {
   renderPagedList($('packaging-specs-table'), ['SKU', 'Tên sản phẩm', 'SP / carton', 'Thao tác'],
-    standards.packagingSpecs.map(spec => [code(spec.sku), spec.productName, spec.unitsPerCarton, rowMenu(spec.sku, [
+    filteredStandards(standards.packagingSpecs, 'packaging', spec => spec.sku + ' ' + spec.productName).map(spec => [code(spec.sku), spec.productName, spec.unitsPerCarton, rowMenu(spec.sku, [
       button('Chỉnh sửa', () => editPackaging(spec)),
       deleteCatalogAction({
         path: '/api/standards/packaging/' + encodeURIComponent(spec.productId),
@@ -1218,7 +1318,7 @@ function renderStandardsDialog() {
       })
     ])]), packagingPaging);
   renderPagedList($('line-rules-summary'), ['Mã line', 'Tên line', 'Số SKU', 'SKU được phép sản xuất', 'Thao tác'],
-    standards.lines.map(line => {
+    filteredStandards(standards.lines, 'lines', line => line.code + ' ' + line.name).map(line => {
       const rules = standards.lineRules.filter(rule => rule.productionLine === line.code);
       return [code(line.code), line.name, rules.length || 'Tất cả', rules.length ? rules.map(rule => rule.sku).join(', ') : 'Tất cả SKU',
         rowMenu(line.code, [
@@ -1235,6 +1335,8 @@ function renderStandardsDialog() {
     }), linePaging);
 }
 function setStandardsTab(showLines) {
+  $('lines-filters').hidden = !showLines;
+  $('packaging-filters').hidden = showLines;
   $('standards-lines').hidden = !showLines;
   $('standards-packaging').hidden = showLines;
   for (const [id, active] of [['standards-tab-lines', showLines], ['standards-tab-packaging', !showLines]]) {
@@ -1413,7 +1515,8 @@ function showSkuSyncStatus(schedule) {
     parts.push(`Lần chạy gần nhất: ${result} lúc ${datetime(attempt.startedAt)}${attempt.error ? ' (' + attempt.error + ')' : ''}`);
   }
   parts.push(`Đồng bộ thành công gần nhất: ${last}`, `Lịch tiếp theo: ${next}`);
-  $('sku-sync-status').textContent = parts.join(' · ');
+  const status = $('sku-sync-status');
+  status.replaceChildren(...parts.map(part => el('span', part, 'sync-status-item')));
 }
 
 function showSkuSyncSchedule(schedule) {

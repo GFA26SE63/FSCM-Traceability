@@ -25,6 +25,7 @@ public sealed record SaveProductionLineRequest(string Code, string Name);
 public sealed record VerifyFactoryPasswordRequest(string CurrentPassword);
 public sealed record ChangeFactoryPasswordRequest(string CurrentPassword, string NewPassword, string ConfirmPassword);
 public sealed record ProductionStandardsResponse(FactorySkuPackagingSpec[] PackagingSpecs, FactoryLineSkuRule[] LineRules, FactoryProductionLine[] Lines);
+public sealed record FactoryBatchPage(FactoryBatchView[] Items, int Page, int PageSize, int TotalCount, string[] Lines);
 public sealed record FactoryBatchView(FactoryProductionBatch Batch, string Sku, string ProductName, FactoryPallet[] Pallets, int CartonCount, int UnitCount);
 public sealed record PalletManifest(FactoryPallet Pallet, FactoryProductionBatch Batch, string Sku, string ProductName, FactoryCarton[] Cartons,
     FactoryReplacementSource? Replacement = null);
