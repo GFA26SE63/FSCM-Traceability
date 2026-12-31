@@ -336,7 +336,21 @@ function rowMenu(label, items) {
   return trigger;
 }
 
+function bindListExport(id, title, headers, rows) {
+  const control = $('export-' + id);
+  control.disabled = !rows.length;
+  control.onclick = () => run(() => downloadReportWorkbook(title + '.xlsx', [[title, [headers, ...rows]]]));
+}
+
 function renderPagedList(container, headers, rows, settings) {
+  const lists = {
+    'factory-transport-tables': ['transport', $('factory-transport-list-title').textContent],
+    'line-rules-summary': ['lines', 'Danh sách line sản xuất'],
+    'packaging-specs-table': ['packaging', 'Quy chuẩn đóng gói']
+  };
+  const list = lists[container.id];
+  if (list) bindListExport(...list, headers.slice(0, -1), rows.map(row =>
+    row.slice(0, -1).map(value => value instanceof Node ? value.textContent : value)));
   const last = Math.max(1, Math.ceil(rows.length / settings.size));
   settings.page = Math.min(settings.page, last);
   const start = (settings.page - 1) * settings.size;
@@ -429,6 +443,8 @@ async function loadReplenishments() {
   }
 }
 function renderReplenishments(items) {
+  bindListExport('replenishments', 'Sản xuất bù hàng', ['Mã yêu cầu', 'Đơn hàng', 'SKU', 'Sản phẩm', 'Kho', 'Số thùng', 'Trạng thái'],
+    items.map(item => [item.code, item.orderCode || item.reason, item.sku, item.productName, item.warehouseCode, item.quantity, replenishmentStatus[item.status]?.[0] ?? item.status]));
   if (!items.length) { $('replenishments-table').replaceChildren(el('p', 'Chưa có yêu cầu sản xuất bù đang chờ.', 'muted')); return; }
   $('replenishments-table').replaceChildren(table(['Mã yêu cầu', 'Đơn / nguồn', 'SKU', 'Kho nhận', 'Số thùng', 'Trạng thái', 'Thao tác'], items.map(item => {
     const [text, cls] = replenishmentStatus[item.status] || [item.status, 'badge-info'];
@@ -446,6 +462,11 @@ function renderReplenishments(items) {
 
 async function refresh(loadIssuance = true) {
   batches = await api('/api/batches');
+  if (page === 'production' || page === 'issuance') {
+    bindListExport(page === 'production' ? 'production' : 'batches', 'Lô đã sản xuất',
+      ['Mã lô', 'SKU', 'Line', 'Ngày sản xuất', 'Hạn sử dụng', 'Số thùng', 'Số sản phẩm', 'Thùng bổ sung'],
+      batches.map(({ batch, sku, cartonCount, unitCount }) => [batch.code, sku, batch.productionLine, date(batch.productionDate), date(batch.expirationDate), cartonCount, unitCount, batch.supplementalCartonCount ?? 0]));
+  }
   if (page === 'production') {
     $('production-history').replaceChildren(table(['Mã lô', 'SKU / line', 'Ngày sản xuất', 'Thực tế', 'Bổ sung', 'Thao tác'],
       batches.map(({ batch, sku, cartonCount }) => [
@@ -513,6 +534,8 @@ function renderReadyCartons() {
     }
     return direction * a.productionDate.localeCompare(b.productionDate) || a.batchCode.localeCompare(b.batchCode);
   });
+  bindListExport('ready', 'Danh sách lô sẵn sàng xuất', ['Mã lô', 'SKU', 'Sản phẩm', 'Ngày sản xuất', 'Hạn sử dụng', 'Số thùng'],
+    filtered.map(row => [row.batchCode, row.sku, row.productName, date(row.productionDate), date(row.expirationDate), row.cartonCount]));
   $('ready-pallet-count-label').textContent = filtered.length + ' lô sẵn sàng xuất';
   $('ready-pallets-table').replaceChildren(table(['Mã lô', 'SKU · Sản phẩm', 'NSX / HSD', 'Thùng sẵn sàng', 'Thùng xuất'], filtered.map(row => {
     const quantity = cartonQuantityInput(row.cartonCount, dispatchQuantities.get(row.batchId), 'Số thùng xuất của ' + row.batchCode);
@@ -542,6 +565,20 @@ async function loadDispatchNotes(page = dispatchPage) {
     dispatchNotes = result.items;
     dispatchPage = result.page;
     dispatchTotal = result.totalCount;
+    const control = $('export-dispatches');
+    control.disabled = !dispatchTotal;
+    control.onclick = () => run(async () => {
+      const notes = [];
+      const filters = new URLSearchParams(params);
+      for (let index = 1; notes.length < result.totalCount; index++) {
+        filters.set('page', index);
+        const current = await api('/api/dispatches/paged?' + filters);
+        if (current.page !== index || !current.items.length) throw new Error('Không tải đủ danh sách phiếu xuất.');
+        notes.push(...current.items);
+      }
+      const rows = notes.map(n => [n.code, datetime(n.dispatchedAt), n.destinationWarehouseName, n.vehicleNumber, n.driverName, n.cartonCount, dispatchStatusMap[n.status]?.text ?? n.status]);
+      downloadReportWorkbook('Phiếu xuất kho nhà máy.xlsx', [['Phiếu xuất kho', [['Mã phiếu', 'Thời gian', 'Kho', 'Xe', 'Tài xế', 'Số thùng', 'Trạng thái'], ...rows]]]);
+    });
     renderDispatchNotes();
     return true;
   } catch (error) {
@@ -1080,7 +1117,7 @@ function applyPackagingSpecForSelectedSku() {
   const unitsInput = $('units-per-carton');
   if (unitsInput) unitsInput.value = spec?.unitsPerCarton ?? '';
   if ($('packaging-spec-hint')) $('packaging-spec-hint').textContent = spec
-    ? `Mỗi lần tạo 1 lô · Theo quy chuẩn SKU: ${spec.unitsPerCarton} sản phẩm/carton`
+    ? ''
     : 'Chọn SKU đã có quy chuẩn đóng gói trong Master Data.';
   updateProductionExpiry();
   total();
@@ -1290,7 +1327,7 @@ function updateProductionExpiry() {
     ? expiry.toISOString().slice(0, 10) : '';
   $('production-expiry-hint').textContent = product && !hasDateOnlyShelfLife
     ? (product.shelfLifeHours > 0 ? 'SKU này cần giờ sản xuất để tính HSD.' : 'SKU chưa có thời hạn sử dụng chuẩn trong FSCM.')
-    : 'Tự tính theo thời hạn chuẩn của SKU trong FSCM.';
+    : '';
   $('btn-simulate-production').disabled = !input.value || stalePlan || loadingPlans;
 }
 
@@ -1402,6 +1439,18 @@ async function loadSkuSyncHistory(page) {
   const history = await api('/api/catalog/sync-history?page=' + page);
   skuSyncHistoryPage = history.page;
   const pageCount = Math.max(1, Math.ceil(history.total / history.pageSize));
+  const exportButton = $('export-sync-history');
+  exportButton.disabled = !history.total;
+  exportButton.onclick = () => run(async () => {
+    const rows = [['Bắt đầu', 'Kiểu chạy', 'Kết quả', 'Số SKU', 'Lỗi']];
+    for (let index = 1; index <= pageCount; index++) {
+      const result = await api('/api/catalog/sync-history?page=' + index);
+      if (result.page !== index || !result.items.length) throw new Error('Không tải đủ lịch sử đồng bộ.');
+      for (const item of result.items) rows.push([datetime(item.startedAt), item.retryOfId ? 'Chạy lại' : 'Theo lịch',
+        skuSyncStatuses[item.status]?.label ?? item.status, item.skuCount, item.error]);
+    }
+    downloadReportWorkbook('Lịch sử đồng bộ SKU.xlsx', [['Lịch sử đồng bộ', rows]]);
+  });
   $('sku-sync-history-paging').hidden = pageCount < 2;
   $('sku-sync-history-page').textContent = `Trang ${history.page}/${pageCount}`;
   $('prev-sku-sync-history').disabled = history.page <= 1;

@@ -894,7 +894,7 @@ test('production requires a published SKU with a packaging spec and permission o
   assert.equal(app.nodes['btn-simulate-production'].disabled, false);
   const html = fs.readFileSync(path.join(__dirname, '../wwwroot/index.html'), 'utf8');
   assert.match(html, /id="units-per-carton"[^>]*readonly/);
-  assert.match(app.nodes['packaging-spec-hint'].textContent, /24 sản phẩm\/carton/);
+  assert.equal(app.nodes['packaging-spec-hint'].textContent, '');
 
   app.nodes['production-line'].value = 'B';
   app.run(`openSkuPicker('production');`);

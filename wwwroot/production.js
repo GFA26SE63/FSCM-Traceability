@@ -37,16 +37,16 @@ async function loadProductionPlanOptions() {
   availablePlans = [];
   loadingPlans = !!productId;
   if (!productId) return;
-  $('production-plan-hint').textContent = 'Đang tải lịch…';
+  $('production-plan-hint').hidden = true;
   try {
     const rows = await api('/api/production-schedules/available?productId=' + encodeURIComponent(productId) + '&includeCompleted=true');
     if (token !== productionPlanLoad) return;
     availablePlans = rows;
     select.append(...rows.map(row => new Option(schedulePeriods[row.period] + ' ' + date(row.startDate)
       + ' · ' + (planBalance(row) ? planBalance(row) + ' thùng còn lại' : 'Đã đủ lịch') + ' · v' + row.publishedVersion, row.id)));
-    $('production-plan-hint').textContent = 'Chọn lịch cụ thể khi sản xuất sớm hoặc trễ.';
   } catch (error) {
     if (token !== productionPlanLoad) return;
+    $('production-plan-hint').hidden = false;
     $('production-plan-hint').textContent = 'Chưa tải được lịch. Hệ thống sẽ kiểm tra khi tạo lô. ' + error.message;
   } finally {
     if (token === productionPlanLoad) {
@@ -187,9 +187,6 @@ function total() {
   const needsReason = !!split?.extra || (!!plan && (!remaining || $('supplement-only').checked));
   $('supplement-fields').hidden = !needsReason;
   $('supplement-reason').required = needsReason;
-  $('supplement-hint').textContent = $('supplement-reason').value === 'replacement'
-    ? 'Cấp mã xong, lập phiếu xuất bù riêng cho biên bản đủ điều kiện. Tham chiếu chỉ dùng để tra cứu.'
-    : 'Hàng bổ sung được ghi riêng và không làm tăng kế hoạch giao kho.';
   $('production-total').textContent = valid && !over ? '1 lô · ' + count + ' thùng · ' + count * units + ' sản phẩm' : '';
   $('production-split').textContent = split
     ? split.planned + ' thùng theo lịch · ' + split.extra + ' thùng bổ sung · Sau lô này còn ' + split.after + ' thùng theo lịch'
